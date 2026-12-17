@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title>Rapport – SerPosition</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="report.css">
+</head>
+<body>
+  <div class="toolbar no-print">
+    <div class="tb-left">
+      <b>📄 Rapport</b>
+      <label>Période <select id="period"></select></label>
+      <label>Mots-clés <select id="scope"></select></label>
+    </div>
+    <button id="print-btn" class="btn">Imprimer / enregistrer en PDF</button>
+  </div>
+  <main id="report"><p class="muted">Chargement…</p></main>
+  <script src="common.js"></script>
+  <script src="analytics.js"></script>
+  <script src="report.js"></script>
+</body>
+</html>

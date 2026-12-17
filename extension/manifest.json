@@ -1,0 +1,89 @@
+{
+  "manifest_version": 3,
+  "name": "SerPosition – Suivi SERP",
+  "version": "2.3.0",
+  "description": "Suivi des positions Google, SERP Time Machine, listes de mots-clés et données Google Search Console par projet.",
+  "permissions": [
+    "storage",
+    "unlimitedStorage",
+    "alarms",
+    "notifications",
+    "identity"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "SerPosition – ouvrir le tableau de bord",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.google.fr/search*",
+        "https://www.google.com/search*",
+        "https://www.google.be/search*",
+        "https://www.google.ch/search*",
+        "https://www.google.ca/search*",
+        "https://www.google.lu/search*",
+        "https://www.google.co.uk/search*",
+        "https://www.google.de/search*",
+        "https://www.google.es/search*",
+        "https://www.google.it/search*"
+      ],
+      "js": [
+        "common.js",
+        "content.js"
+      ],
+      "css": [
+        "content.css"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://www.google.fr/sorry/*",
+        "https://www.google.com/sorry/*",
+        "https://www.google.be/sorry/*",
+        "https://www.google.ch/sorry/*",
+        "https://www.google.ca/sorry/*",
+        "https://www.google.lu/sorry/*",
+        "https://www.google.co.uk/sorry/*",
+        "https://www.google.de/sorry/*",
+        "https://www.google.es/sorry/*",
+        "https://www.google.it/sorry/*",
+        "https://consent.google.com/*",
+        "https://consent.google.fr/*",
+        "https://consent.google.be/*",
+        "https://consent.google.ch/*",
+        "https://consent.google.ca/*",
+        "https://consent.google.lu/*",
+        "https://consent.google.co.uk/*",
+        "https://consent.google.de/*",
+        "https://consent.google.es/*",
+        "https://consent.google.it/*"
+      ],
+      "js": [
+        "blocked.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "host_permissions": [
+    "https://www.googleapis.com/*",
+    "https://openidconnect.googleapis.com/*"
+  ],
+  "author": "LeTurfu",
+  "homepage_url": "https://www.leturfu.com"
+}

@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SerPosition – Suivi des positions</title>
+  <link rel="icon" href="icons/icon32.png">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <aside id="sidebar">
+    <div class="brand">
+      <img src="icons/icon48.png" alt="">
+      <div>
+        <div class="brand-name">SerPosition</div>
+        <div class="brand-sub" id="version"></div>
+      </div>
+    </div>
+    <div class="side-title">Projets</div>
+    <nav id="project-list"></nav>
+    <button id="new-project" class="btn btn-ghost">+ Nouveau projet</button>
+    <button id="backup-btn" class="btn btn-ghost side-gsc">💾 Sauvegarde</button>
+    <button id="gsc-settings-btn" class="btn btn-ghost side-gsc"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="#4285F4" d="M21.6 12.2c0-.7-.1-1.4-.2-2H12v3.8h5.4a4.6 4.6 0 0 1-2 3v2.5h3.2c1.9-1.7 3-4.3 3-7.3z"/><path fill="#34A853" d="M12 22c2.7 0 5-.9 6.6-2.4l-3.2-2.5c-.9.6-2 1-3.4 1-2.6 0-4.8-1.8-5.6-4.1H3.1v2.6A10 10 0 0 0 12 22z"/><path fill="#FBBC05" d="M6.4 14c-.2-.6-.3-1.3-.3-2s.1-1.4.3-2V7.4H3.1a10 10 0 0 0 0 9.2L6.4 14z"/><path fill="#EA4335" d="M12 5.9c1.5 0 2.8.5 3.8 1.5l2.9-2.9A10 10 0 0 0 3.1 7.4L6.4 10C7.2 7.7 9.4 5.9 12 5.9z"/></svg> Search Console</button>
+    <div class="side-note">Les vérifications automatiques ont lieu quand Chrome est ouvert. Un créneau manqué est rattrapé à la prochaine ouverture (dans les 20 h).</div>
+    <div class="side-copy">© <span id="copy-year">2026</span> <a href="https://www.leturfu.com" target="_blank" rel="noopener">LeTurfu</a></div>
+  </aside>
+
+  <main id="main">
+    <!-- Formulaire projet -->
+    <section id="project-form-view" class="card hidden">
+      <h2 id="project-form-title">Nouveau projet</h2>
+      <form id="project-form" class="grid-form">
+        <label>Nom du projet
+          <input name="name" type="text" placeholder="ex. Mon site">
+        </label>
+        <label>Site (domaine) *
+          <input name="domain" type="text" placeholder="ex. monsite.fr" required>
+        </label>
+        <label>Pays de recherche
+          <select name="country" id="country-select"></select>
+        </label>
+        <label>Profondeur suivie
+          <select name="depth">
+            <option value="10">Top 10 (1 page Google)</option>
+            <option value="15">Top 15 (2 pages Google)</option>
+            <option value="20" selected>Top 20 (2 pages Google)</option>
+            <option value="30">Top 30 (3 pages Google)</option>
+            <option value="50">Top 50 (5 pages Google)</option>
+          </select>
+        </label>
+        <label>Pages toujours lues (concurrents)
+          <select name="serpPages">
+            <option value="0" selected>Aucune : s’arrêter dès que le site est trouvé</option>
+            <option value="1">Page 1 (top 10 complet)</option>
+            <option value="2">Pages 1 et 2 (top 20 complet)</option>
+            <option value="3">Pages 1 à 3 (top 30 complet)</option>
+            <option value="5">Toutes les pages de la profondeur suivie</option>
+          </select>
+          <span class="field-hint">Lues en entier à chaque scan, même si votre site est en page 1, pour comparer les concurrents dans la SERP Time Machine. Plus de pages = plus de risque de captcha.</span>
+        </label>
+        <label>Pause entre deux recherches
+          <select name="delay">
+            <option value="3">3 secondes</option>
+            <option value="5" selected>5 secondes</option>
+            <option value="8">8 secondes</option>
+            <option value="12">12 secondes</option>
+          </select>
+        </label>
+
+        <label class="span2">Concurrents suivis (5 au maximum, un domaine par ligne)
+          <textarea name="competitors" rows="3" placeholder="concurrent-un.fr&#10;concurrent-deux.com"></textarea>
+          <span class="field-hint">Leur position est tirée des SERP enregistrées, historique compris. Pour les suivre au-delà de la page où se trouve votre site, réglez aussi « Pages toujours lues ».</span>
+        </label>
+
+        <fieldset class="schedule-box form-box">
+          <legend>Alertes</legend>
+          <div class="box-grid">
+            <label>Perte de places
+              <select name="alertDrop">
+                <option value="0">Pas d’alerte</option>
+                <option value="3">3 places ou plus</option>
+                <option value="5" selected>5 places ou plus</option>
+                <option value="10">10 places ou plus</option>
+              </select>
+            </label>
+            <label>Notification
+              <select name="alertNotify">
+                <option value="auto" selected>Après les vérifications automatiques</option>
+                <option value="all">Après chaque vérification</option>
+                <option value="none">Jamais (alertes visibles dans le tableau de bord)</option>
+              </select>
+            </label>
+            <label class="check-inline"><input type="checkbox" name="alertTop10" checked> Entrée ou sortie du top 10</label>
+            <label class="check-inline"><input type="checkbox" name="alertTarget" checked> Google classe une autre page que la page cible</label>
+          </div>
+        </fieldset>
+
+        <fieldset class="schedule-box form-box">
+          <legend>Rythme anti-captcha</legend>
+          <div class="box-grid">
+            <label class="check-inline span2"><input type="checkbox" name="paceJitter" checked> Pauses aléatoires (entre 70 % et 180 % de la pause choisie)</label>
+            <label>Grande pause
+              <select name="paceEvery">
+                <option value="0" selected>Jamais</option>
+                <option value="10">Toutes les 10 recherches</option>
+                <option value="20">Toutes les 20 recherches</option>
+                <option value="30">Toutes les 30 recherches</option>
+              </select>
+            </label>
+            <label>Durée de la grande pause
+              <select name="pacePause">
+                <option value="1">Environ 1 minute</option>
+                <option value="2" selected>Environ 2 minutes</option>
+                <option value="5">Environ 5 minutes</option>
+              </select>
+            </label>
+          </div>
+          <p class="hint">Une recherche = une page Google lue. Étaler les recherches réduit fortement les captchas sur les gros projets.</p>
+        </fieldset>
+
+
+        <fieldset class="schedule-box">
+          <legend>
+            <label class="switch"><input type="checkbox" name="scheduleEnabled" id="schedule-enabled"> Vérification automatique</label>
+          </legend>
+          <div class="schedule-fields" id="schedule-fields">
+            <div class="days" id="days"></div>
+            <label class="time-label">à
+              <input type="time" name="time" value="08:00" step="60">
+            </label>
+          </div>
+          <p class="hint" id="schedule-hint">Toutes les positions du projet seront vérifiées une fois par jour, les jours et à l’heure choisis.</p>
+        </fieldset>
+
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary" id="project-submit">Créer le projet</button>
+          <button type="button" class="btn btn-ghost" id="project-cancel">Annuler</button>
+        </div>
+        <p class="form-error" id="project-error"></p>
+      </form>
+    </section>
+
+    <!-- Aucun projet -->
+    <section id="empty-view" class="empty hidden">
+      <h1>Suivez vos positions Google</h1>
+      <p>Créez un projet par site, ajoutez vos mots-clés et programmez une vérification quotidienne : l’extension relève les positions, les pages classées et le top 10 de chaque recherche.</p>
+      <button class="btn btn-primary" id="empty-create">Créer mon premier projet</button>
+    </section>
+
+    <!-- Vue d'un projet -->
+    <section id="project-view" class="hidden">
+      <header class="project-head">
+        <div>
+          <h1 id="p-name"></h1>
+          <div class="meta">
+            <span class="chip chip-domain" id="p-domain"></span>
+            <span class="chip" id="p-country"></span>
+            <span class="chip" id="p-pages"></span>
+            <span class="chip" id="p-delay"></span>
+          </div>
+          <div class="schedule-line" id="p-schedule"></div>
+        </div>
+        <div class="head-actions">
+          <button class="btn btn-ghost" id="report-btn" title="Rapport imprimable ou exportable en PDF">📄 Rapport</button>
+          <button class="btn btn-ghost" id="edit-project">Modifier</button>
+          <button class="btn btn-danger-ghost" id="purge-project">Purger l’historique</button>
+          <button class="btn btn-danger-ghost" id="delete-project">Supprimer</button>
+        </div>
+      </header>
+
+      <div class="card run-card">
+        <div class="run-row">
+          <button class="btn btn-primary btn-big" id="run-btn">Rechercher</button>
+          <div class="run-info">
+            <div id="run-text"></div>
+            <div class="progress hidden" id="run-progress"><div id="run-bar"></div></div>
+          </div>
+          <button class="btn btn-ghost hidden" id="stop-btn">Arrêter</button>
+          <button class="btn btn-ghost hidden" id="unqueue-btn">Retirer de la file</button>
+        </div>
+        <div class="notice hidden" id="blocked-notice">
+          <div id="blocked-text"></div>
+          <button class="btn btn-small" id="show-tab-btn">Afficher l’onglet Google</button>
+        </div>
+      </div>
+
+      <div class="stats" id="stats"></div>
+
+      <div class="card gsc-card" id="gsc-card"></div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>Suivi des positions <span class="count" id="trend-scope"></span></h2>
+          <div class="head-right">
+            <div class="legend" id="trend-legend"></div>
+            <button class="btn btn-ghost btn-small" id="add-note-btn" title="Placer un repère daté sur les graphiques">✎ Annotation</button>
+          </div>
+        </div>
+        <div class="chart-wrap" id="trend-chart"></div>
+        <div class="notes-line" id="trend-notes"></div>
+      </div>
+
+      <div class="card" id="insights-card">
+        <div class="card-head">
+          <h2>Analyses</h2>
+          <div class="seg seg-tabs ins-tabs" id="ins-tabs"></div>
+        </div>
+        <div id="ins-body"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>Mots-clés <span class="count" id="kw-count"></span></h2>
+          <div class="kw-tools">
+            <button class="btn btn-ghost btn-small" id="import-btn" title="Importer des mots-clés et des listes depuis un fichier CSV ou TXT">⬆ Importer</button>
+            <button class="btn btn-ghost btn-small" id="export-kw-btn" title="Listes, mots-clés et pages cibles (réimportable)">⬇ Exporter les mots-clés</button>
+            <button class="btn btn-ghost btn-small" id="export-btn" title="Tous les relevés de positions et les données Search Console">⬇ Exporter l’historique</button>
+            <input type="file" id="import-file" accept=".csv,.txt,text/csv,text/plain" hidden>
+          </div>
+        </div>
+        <div class="lists-bar" id="lists-bar"></div>
+        <form id="kw-form" class="kw-form">
+          <textarea id="kw-input" rows="2" placeholder="Ajoutez un ou plusieurs mots-clés (un par ligne)"></textarea>
+          <button type="submit" class="btn btn-primary">Ajouter</button>
+        </form>
+        <p class="form-error" id="kw-error"></p>
+        <p class="form-ok" id="kw-ok"></p>
+        <div class="bulk-bar hidden" id="bulk-bar">
+          <b id="bulk-count"></b>
+          <label>Transférer vers <select id="bulk-list"></select></label>
+          <button class="btn btn-primary btn-small" id="bulk-move">Transférer</button>
+          <button class="btn btn-ghost btn-small" id="bulk-check">Vérifier</button>
+          <button class="btn btn-danger-ghost btn-small" id="bulk-delete">Supprimer</button>
+          <button class="link-btn" id="bulk-clear">Désélectionner</button>
+        </div>
+        <div class="table-scroll">
+        <table class="kw-table">
+          <thead>
+            <tr>
+              <th class="pick-col"><input type="checkbox" id="check-all" title="Tout sélectionner"></th>
+              <th class="sortable" data-sort="text">Mot-clé</th>
+              <th class="sortable num" data-sort="pos">Position</th>
+              <th class="num">Évolution</th>
+              <th class="num">Tendance</th>
+              <th class="sortable num gsc-col" data-sort="gscClicks" title="Clics Search Console des requêtes associées">Clics</th>
+              <th class="sortable num gsc-col" data-sort="gscImpr" title="Impressions Search Console des requêtes associées">Impr.</th>
+              <th class="sortable num gsc-col" data-sort="gscPos" title="Position moyenne Search Console (pondérée par les impressions)">Pos. GSC</th>
+              <th>Page classée</th>
+              <th>Vérifié le</th>
+              <th class="actions-col"></th>
+            </tr>
+          </thead>
+          <tbody id="kw-body"></tbody>
+        </table>
+        </div>
+        <p class="hint" id="kw-empty">Aucun mot-clé pour l’instant.</p>
+      </div>
+    </section>
+  </main>
+
+  <!-- Détail d'un mot-clé -->
+  <div id="drawer-backdrop" class="hidden"></div>
+  <aside id="drawer" class="hidden" aria-label="Détail du mot-clé">
+    <div class="drawer-head">
+      <div>
+        <div class="drawer-kicker" id="d-project"></div>
+        <h2 id="d-title"></h2>
+      </div>
+      <button class="icon-btn" id="d-close" title="Fermer">✕</button>
+    </div>
+    <div class="drawer-body">
+      <section>
+        <h3>Page cible</h3>
+        <form id="target-form" class="target-form">
+          <input id="target-input" type="text" placeholder="URL de la page que vous voulez classer (ex. /chaussures-running)">
+          <button class="btn btn-primary btn-small" type="submit">Enregistrer</button>
+        </form>
+        <p class="form-error" id="target-error"></p>
+        <div id="target-status"></div>
+      </section>
+      <section>
+        <div class="section-head">
+          <h3>Search Console</h3>
+          <span class="muted small" id="d-gsc-period"></span>
+        </div>
+        <div id="d-gsc"></div>
+      </section>
+      <section>
+        <h3>Évolution de la position</h3>
+        <div class="chart-wrap" id="d-chart"></div>
+      </section>
+      <section id="d-comp-section">
+        <h3>Concurrents</h3>
+        <div id="d-comp"></div>
+      </section>
+      <section>
+        <h3>Éléments de la page Google</h3>
+        <div id="d-feat"></div>
+      </section>
+      <section>
+        <div class="section-head">
+          <h3>Annotations</h3>
+          <button class="btn btn-ghost btn-small" id="d-add-note">✎ Ajouter</button>
+        </div>
+        <div id="d-notes"></div>
+      </section>
+      <section>
+        <h3>Pages classées sur ce mot-clé</h3>
+        <div id="d-urls"></div>
+      </section>
+      <section>
+        <div class="section-head">
+          <h3>SERP enregistrée</h3>
+          <button class="btn btn-primary btn-small" id="open-machine">⏱ SERP Time Machine</button>
+        </div>
+        <div id="d-serp"></div>
+      </section>
+      <section>
+        <h3>Historique des relevés</h3>
+        <div id="d-history"></div>
+      </section>
+    </div>
+  </aside>
+
+  <!-- SERP Time Machine -->
+  <div id="machine" class="hidden" role="dialog" aria-label="SERP Time Machine">
+    <div class="m-top">
+      <div class="m-title">
+        <span class="m-logo">⏱ SERP Time Machine</span>
+        <select id="m-keyword" title="Mot-clé à analyser"></select>
+      </div>
+      <button class="icon-btn" id="m-close" title="Fermer">✕</button>
+    </div>
+    <div class="m-body">
+      <div class="m-head">
+        <div>
+          <h1 id="m-kw"></h1>
+          <div class="m-sub" id="m-sub"></div>
+        </div>
+        <div class="m-period">
+          <div class="seg" id="m-presets">
+            <button data-preset="all">Tout</button>
+            <button data-preset="7">7 derniers jours</button>
+            <button data-preset="30">Mois dernier</button>
+          </div>
+          <div class="m-dates">
+            <label>Du <select id="m-date-a"></select></label>
+            <label>au <select id="m-date-b"></select></label>
+          </div>
+        </div>
+      </div>
+      <div id="m-empty" class="hint hidden"></div>
+      <div class="m-grid" id="m-grid">
+        <section class="m-col">
+          <div class="m-col-head" id="m-head-a"></div>
+          <input class="m-filter" id="m-filter-a" placeholder="Filtrer">
+          <table class="m-table"><thead><tr><th>#</th><th>URL</th><th class="num">Δ</th></tr></thead><tbody id="m-body-a"></tbody></table>
+        </section>
+        <section class="m-mid">
+          <div class="m-mid-card">
+            <div class="m-mid-head" id="m-days"></div>
+            <div class="m-mid-body" id="m-mid"></div>
+          </div>
+          <div class="m-summary" id="m-summary"></div>
+        </section>
+        <section class="m-col">
+          <div class="m-col-head" id="m-head-b"></div>
+          <input class="m-filter" id="m-filter-b" placeholder="Filtrer">
+          <table class="m-table"><thead><tr><th>#</th><th>URL</th><th class="num">Δ</th></tr></thead><tbody id="m-body-b"></tbody></table>
+        </section>
+      </div>
+      <section class="card m-chart-card" id="m-chart-card">
+        <div class="card-head"><h2 id="m-chart-title">Historique de position</h2></div>
+        <div class="chart-wrap" id="m-chart"></div>
+      </section>
+      <section class="card" id="m-movers-card">
+        <div class="card-head"><h2>Mouvements des concurrents sur la période</h2></div>
+        <div class="movers" id="m-movers"></div>
+      </section>
+    </div>
+  </div>
+
+  <!-- Sauvegarde / restauration -->
+  <div class="modal-backdrop hidden" id="backup">
+    <div class="modal modal-wide">
+      <div class="modal-head"><h2>💾 Sauvegarde et restauration</h2><button class="icon-btn" data-close="backup">✕</button></div>
+      <div class="modal-body">
+        <div class="seg seg-tabs" id="backup-tabs">
+          <button data-tab="export" class="active">Exporter</button>
+          <button data-tab="import">Importer</button>
+        </div>
+
+        <section id="backup-export">
+          <div class="radio-cards">
+            <label class="radio-card"><input type="radio" name="bk-mode" value="all" checked>
+              <span><b>Tout exporter</b> (recommandé)<br><span class="muted small">Tous les projets avec leurs réglages, listes, mots-clés, pages cibles, historique des positions, SERP de la Time Machine et données Search Console, plus les réglages Search Console.</span></span></label>
+            <label class="radio-card"><input type="radio" name="bk-mode" value="custom">
+              <span><b>Choisir ce qu’on exporte</b><br><span class="muted small">Projet par projet, avec ou sans historique, SERP et données Search Console.</span></span></label>
+          </div>
+          <div id="bk-custom" class="hidden">
+            <table class="mini-table bk-table">
+              <thead><tr><th>Projet</th><th class="num">Projet, listes<br>et mots-clés</th><th class="num">Historique<br>des positions</th><th class="num">SERP<br>(Time Machine)</th><th class="num">Données<br>Search Console</th></tr></thead>
+              <tbody id="bk-rows"></tbody>
+            </table>
+            <label class="check-line bk-settings"><input type="checkbox" id="bk-settings" checked>
+              <span>Réglages Search Console (ID client OAuth et liste des comptes Google, <b>sans</b> les jetons de connexion)</span></label>
+          </div>
+          <div class="bk-foot">
+            <span class="muted small" id="bk-size"></span>
+            <button class="btn btn-primary" id="bk-download">⬇ Télécharger la sauvegarde</button>
+          </div>
+          <p class="hint">Le fichier <code>.json</code> contient vos données en clair (mots-clés, positions, chiffres Search Console) : gardez-le en lieu sûr. Les jetons de connexion Google ne sont jamais exportés.</p>
+        </section>
+
+        <section id="backup-import" class="hidden">
+          <div class="inline-form">
+            <button class="btn btn-primary" id="bk-choose">Choisir un fichier de sauvegarde…</button>
+            <span class="muted small" id="bk-file-name"></span>
+            <input type="file" id="bk-file" accept=".json,application/json" hidden>
+          </div>
+          <p class="form-error" id="bk-error"></p>
+          <div id="bk-preview" class="hidden">
+            <p class="hint top" id="bk-meta"></p>
+            <table class="mini-table bk-table">
+              <thead><tr><th>Projet du fichier</th><th>Contenu</th><th>Action</th></tr></thead>
+              <tbody id="bk-import-rows"></tbody>
+            </table>
+            <div class="bk-options">
+              <label class="check-line"><input type="checkbox" id="bk-i-history" checked><span>Historique des positions</span></label>
+              <label class="check-line"><input type="checkbox" id="bk-i-serp" checked><span>SERP enregistrées (Time Machine)</span></label>
+              <label class="check-line"><input type="checkbox" id="bk-i-gsc" checked><span>Liaison et données Search Console</span></label>
+              <label class="check-line"><input type="checkbox" id="bk-i-settings" checked><span>Réglages Search Console (ID client, comptes)</span></label>
+            </div>
+            <div class="bk-foot">
+              <span class="muted small">Après l’import, reconnectez vos comptes Google dans « Search Console » si besoin.</span>
+              <button class="btn btn-primary" id="bk-restore">⬆ Importer</button>
+            </div>
+            <p class="form-ok" id="bk-ok"></p>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- Réglages Search Console -->
+  <div class="modal-backdrop hidden" id="gsc-settings">
+    <div class="modal">
+      <div class="modal-head"><h2><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="#4285F4" d="M21.6 12.2c0-.7-.1-1.4-.2-2H12v3.8h5.4a4.6 4.6 0 0 1-2 3v2.5h3.2c1.9-1.7 3-4.3 3-7.3z"/><path fill="#34A853" d="M12 22c2.7 0 5-.9 6.6-2.4l-3.2-2.5c-.9.6-2 1-3.4 1-2.6 0-4.8-1.8-5.6-4.1H3.1v2.6A10 10 0 0 0 12 22z"/><path fill="#FBBC05" d="M6.4 14c-.2-.6-.3-1.3-.3-2s.1-1.4.3-2V7.4H3.1a10 10 0 0 0 0 9.2L6.4 14z"/><path fill="#EA4335" d="M12 5.9c1.5 0 2.8.5 3.8 1.5l2.9-2.9A10 10 0 0 0 3.1 7.4L6.4 10C7.2 7.7 9.4 5.9 12 5.9z"/></svg> Connexion Google Search Console</h2><button class="icon-btn" data-close="gsc-settings">✕</button></div>
+      <div class="modal-body">
+        <h3>1. ID client OAuth Google</h3>
+        <form id="gsc-client-form" class="inline-form">
+          <input id="gsc-client-id" placeholder="123456789-xxxx.apps.googleusercontent.com" spellcheck="false">
+          <button class="btn btn-primary btn-small" type="submit">Enregistrer</button>
+        </form>
+        <p class="form-error" id="gsc-client-error"></p>
+        <details class="guide" id="gsc-guide">
+          <summary>Comment obtenir cet ID client (5 minutes, gratuit)</summary>
+          <ol>
+            <li>Ouvrez <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">console.cloud.google.com</a> et créez un projet (ex. « SerPosition »). <b>Vérifiez en haut de la page que ce projet est bien sélectionné</b> pour toutes les étapes suivantes.</li>
+            <li>Dans <b>API et services → Bibliothèque</b>, cherchez <b>Google Search Console API</b> et cliquez sur <b>Activer</b>.</li>
+            <li>Dans <b>Google Auth Platform</b> (ou <b>API et services → Écran de consentement OAuth</b>), cliquez sur <b>Premiers pas</b> : nom de l’application, votre e-mail, type d’utilisateur <b>Externe</b>.</li>
+            <li class="guide-key"><b>Ajoutez les utilisateurs test</b> : <a href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noopener">Google Auth Platform → Audience</a> → section <b>Utilisateurs tests</b> → <b>+ Add users</b> → saisissez <b>chaque adresse Google</b> que vous connecterez à l’extension (la vôtre, celles des comptes clients…) → <b>Enregistrer</b>.
+              <span class="guide-warn">Sans cette étape, Google affiche « Accès bloqué : … n’a pas terminé la procédure de validation de Google — Erreur 403 : access_denied ». La prise en compte peut prendre quelques minutes.</span></li>
+            <li>Dans <b>Google Auth Platform → Clients → Créer un client</b> (ou <b>Identifiants → ID client OAuth</b>) : type <b>Application Web</b>. Dans <b>URI de redirection autorisés</b>, collez exactement :
+              <div class="copy-line"><code id="gsc-redirect"></code><button class="btn btn-ghost btn-small" type="button" id="gsc-copy">Copier</button></div></li>
+            <li>Copiez l’<b>ID client</b> obtenu (il finit par <code>.apps.googleusercontent.com</code>) et collez-le ci-dessus, puis cliquez sur <b>+ Connecter un compte Google</b>.</li>
+          </ol>
+          <div class="guide-errors">
+            <b>En cas d’erreur dans la fenêtre Google</b>
+            <ul>
+              <li><b>« Accès bloqué » / Erreur 403 : access_denied</b> → l’adresse utilisée n’est pas dans les utilisateurs test (étape 4). Ajoutez-la, attendez 2 minutes et réessayez.</li>
+              <li><b>« Google n’a pas validé cette application »</b> → normal en mode test : cliquez sur <b>Continuer</b>, puis autorisez l’accès.</li>
+              <li><b>Erreur 400 : redirect_uri_mismatch</b> → l’URI de redirection de l’ID client ne correspond pas exactement à celle de l’étape 5 (copiez-la avec le bouton, sans espace ni caractère en plus).</li>
+              <li><b>Erreur 401 : invalid_client</b> → l’ID client collé est incomplet ou appartient à un autre projet.</li>
+              <li><b>Accès refusé par Search Console</b> (dans l’extension) → ce compte Google n’a pas accès à la propriété choisie : connectez le compte qui la gère.</li>
+            </ul>
+          </div>
+          <p class="hint">L’extension demande seulement la <b>lecture</b> des données Search Console. Aucun mot de passe n’est vu ni stocké par l’extension : la connexion se fait dans une fenêtre Google.</p>
+        </details>
+        <h3>2. Comptes Google connectés</h3>
+        <ul class="accounts" id="gsc-accounts"></ul>
+        <button class="btn btn-ghost" id="gsc-add-account">+ Connecter un compte Google</button>
+        <p class="form-error" id="gsc-account-error"></p>
+        <h3>3. Relier vos projets à leur propriété Search Console</h3>
+        <ul class="accounts" id="gsc-projects"></ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- Search Console d'un projet -->
+  <div class="modal-backdrop hidden" id="gsc-project">
+    <div class="modal">
+      <div class="modal-head"><h2><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="#4285F4" d="M21.6 12.2c0-.7-.1-1.4-.2-2H12v3.8h5.4a4.6 4.6 0 0 1-2 3v2.5h3.2c1.9-1.7 3-4.3 3-7.3z"/><path fill="#34A853" d="M12 22c2.7 0 5-.9 6.6-2.4l-3.2-2.5c-.9.6-2 1-3.4 1-2.6 0-4.8-1.8-5.6-4.1H3.1v2.6A10 10 0 0 0 12 22z"/><path fill="#FBBC05" d="M6.4 14c-.2-.6-.3-1.3-.3-2s.1-1.4.3-2V7.4H3.1a10 10 0 0 0 0 9.2L6.4 14z"/><path fill="#EA4335" d="M12 5.9c1.5 0 2.8.5 3.8 1.5l2.9-2.9A10 10 0 0 0 3.1 7.4L6.4 10C7.2 7.7 9.4 5.9 12 5.9z"/></svg> Relier le projet <span id="gsc-p-name"></span> à la Search Console</h2><button class="icon-btn" data-close="gsc-project">✕</button></div>
+      <div class="modal-body">
+        <div id="gsc-project-noclient" class="notice-soft hidden">Commencez par renseigner l’ID client OAuth et connecter un compte Google. <button class="link-btn" id="gsc-open-settings">Ouvrir les réglages</button></div>
+        <form id="gsc-project-form" class="stack-form">
+          <label>Compte Google
+            <div class="inline-form">
+              <select id="gsc-p-account"></select>
+              <button class="btn btn-ghost btn-small" type="button" id="gsc-p-add">+ Autre compte</button>
+            </div>
+          </label>
+          <label>Propriété Search Console
+            <select id="gsc-p-site"><option value="">Choisissez d’abord un compte</option></select>
+            <span class="field-hint" id="gsc-p-site-hint"></span>
+          </label>
+          <label>Période analysée
+            <select id="gsc-p-period">
+              <option value="7">7 derniers jours</option>
+              <option value="28" selected>28 derniers jours</option>
+              <option value="90">3 derniers mois</option>
+              <option value="180">6 derniers mois</option>
+            </select>
+          </label>
+          <div class="form-actions">
+            <button class="btn btn-primary" type="submit">Enregistrer et importer</button>
+            <button class="btn btn-danger-ghost hidden" type="button" id="gsc-p-unlink">Déconnecter du projet</button>
+          </div>
+          <p class="form-error" id="gsc-p-error"></p>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div id="tooltip" class="tooltip hidden"></div>
+
+  <script src="common.js"></script>
+  <div class="modal-backdrop hidden" id="note-modal" role="dialog" aria-label="Annotation">
+    <div class="modal modal-small">
+      <div class="modal-head"><h2>✎ Nouvelle annotation</h2><button class="icon-btn" data-close="note-modal">✕</button></div>
+      <form id="note-form" class="modal-body note-form">
+        <label>Date <input type="date" name="date" required></label>
+        <label>Texte <input type="text" name="text" maxlength="120" placeholder="ex. refonte de la page, mise à jour Google, nouveaux liens…" required></label>
+        <label id="note-scope-line">Concerne
+          <select name="scope">
+            <option value="project">Tout le projet</option>
+            <option value="kw">Ce mot-clé uniquement</option>
+          </select>
+        </label>
+        <p class="form-error" id="note-error"></p>
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary">Ajouter</button>
+          <button type="button" class="btn btn-ghost" data-close="note-modal">Annuler</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="analytics.js"></script>
+  <script src="app.js"></script>
+  <script src="insights.js"></script>
+</body>
+</html>
