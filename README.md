@@ -1,6 +1,6 @@
-# SerPosition — Sources
+# SerPosition
 
-> Dépôt privé : sources de l'extension et releases (zip à installer).
+> Sources de l'extension Chrome et releases : [télécharger la dernière version](https://github.com/dev-leturfu/SerPosition/releases/latest) (zip à installer).
 > Version actuelle : v2.3.0 · © 2026 [LeTurfu](https://www.leturfu.com)
 
 ![Aperçu de SerPosition](docs/screenshots/00-apercu.png)

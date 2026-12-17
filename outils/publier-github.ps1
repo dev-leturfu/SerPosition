@@ -25,11 +25,14 @@ git remote get-url origin 2>&1 | Out-Null
 if ($LASTEXITCODE -ne 0) {
   if ((gh config get git_protocol) -eq 'ssh') { git remote add origin "git@github.com:$repo.git" } else { git remote add origin "https://github.com/$repo.git" }
 }
+git pull --rebase origin main 2>&1 | Out-Null
 git push -u origin main
 if ($LASTEXITCODE -ne 0) { Write-Host 'Envoi refusé (voir le message ci-dessus).'; exit 1 }
 
 # 3. Sujets du dépôt
 gh repo edit $repo --add-topic chrome-extension,manifest-v3,javascript,seo,serp,rank-tracker,google-search-console,suivi-de-positions
+if ($LASTEXITCODE -ne 0) { Write-Host 'Les sujets du dépôt n''ont pas pu être ajoutés (voir le message ci-dessus).' }
+Write-Host ('Sujets : ' + ((gh repo view $repo --json repositoryTopics --jq '[.repositoryTopics[].name] | join(", ")') -join ''))
 
 # 4. Release avec le zip de l'extension
 $zip = "release-assets\v$version\SerPosition-$version.zip"
