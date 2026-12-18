@@ -1,4 +1,4 @@
-# SerPosition – Suivi SERP (v2.3.0)
+# SerPosition – Suivi SERP (v2.3.1)
 
 Extension Chrome de suivi de positions Google, dans votre navigateur.
 
@@ -79,6 +79,10 @@ Ouvrez un projet → **Modifier** (ou le lien **Programmer**) → cochez **Véri
 - **Captcha** : si Google demande de confirmer que vous n'êtes pas un robot, la vérification se met en pause, l'onglet Google passe au premier plan et une notification s'affiche. Résolvez-le vous-même : la vérification reprend toute seule. Pour limiter les captchas, gardez une pause de 5 secondes ou plus et étalez les gros projets sur des heures différentes.
 - Les positions sont comptées en continu sur les résultats naturels, sans les annonces, le bloc « Adresses », « Autres questions » ni les carrousels.
 - Les données restent dans votre navigateur. Pensez à exporter en CSV régulièrement.
+
+## Nouveautés 2.3.1
+
+- Le tableau de bord occupe toute la largeur de l'écran (graphiques et tableaux plus lisibles sur grand écran).
 
 ## Nouveautés 2.3.0
 

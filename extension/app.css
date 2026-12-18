@@ -59,7 +59,7 @@ h2 { font-size: 16px; margin: 0; }
 #new-project { width: 100%; }
 
 /* ---------- Zone principale ---------- */
-#main { flex: 1; min-width: 0; padding: 26px 32px 60px; max-width: 1180px; }
+#main { flex: 1; min-width: 0; padding: 26px 32px 60px; } /* toute la largeur disponible */
 .card {
   background: var(--card);
   border: 1px solid var(--line);
