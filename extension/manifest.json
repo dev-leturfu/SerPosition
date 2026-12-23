@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "SerPosition – Suivi SERP",
-  "version": "2.3.1",
+  "version": "2.3.2",
   "description": "Suivi des positions Google, SERP Time Machine, listes de mots-clés et données Google Search Console par projet.",
   "permissions": [
     "storage",

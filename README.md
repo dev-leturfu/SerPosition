@@ -1,7 +1,7 @@
 # SerPosition
 
 > Sources de l'extension Chrome et releases : [télécharger la dernière version](https://github.com/dev-leturfu/SerPosition/releases/latest) (zip à installer).
-> Version actuelle : v2.3.1 · © 2026 [LeTurfu](https://www.leturfu.com)
+> Version actuelle : v2.3.2 · © 2026 [LeTurfu](https://www.leturfu.com)
 
 ![Aperçu de SerPosition](docs/screenshots/00-apercu.png)
 
@@ -167,6 +167,7 @@ Chaque test Node accepte en argument un autre dossier d'extension (par défaut `
 
 ## Historique des versions
 
+- **2.3.2** : un mot-clé déjà suivi dans une autre liste est signalé avec sa liste, et peut être rangé dans la liste affichée en un clic.
 - **2.3.1** : le tableau de bord occupe toute la largeur de l'écran.
 - **2.3.0** : l'extension devient SerPosition ; mention © LeTurfu ; graduations rondes sur les graphiques de visibilité.
 - **2.2.1** : historique rangé par mot-clé (beaucoup plus rapide sur les gros projets), positions des concurrents compactes, filtre des opportunités sur toutes les requêtes, Échap ferme d'abord la fenêtre ouverte, nettoyage des annotations, message de reconnexion Search Console.

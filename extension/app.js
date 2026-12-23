@@ -1357,13 +1357,54 @@ $('kw-form').addEventListener('submit', async (e) => {
   try {
     const p = currentProject();
     const f = currentFilter(p);
-    const added = await op('addKeywords', { projectId: state.selected, texts, listId: f === 'all' || f === 'none' ? null : f });
+    const target = f === 'all' || f === 'none' ? null : f;
+    // Mots-clés déjà suivis dans ce projet (comparaison exacte, sans tenir compte des majuscules ni des espaces)
+    const byKey = new Map(p.keywords.map((k) => [PG.normalizeKeyword(k.text), k]));
+    const seen = new Set();
+    const dups = [];
+    let repeated = 0;
+    for (const t of texts) {
+      const key = PG.normalizeKeyword(t);
+      if (seen.has(key)) { repeated++; continue; }
+      seen.add(key);
+      if (byKey.has(key)) dups.push(byKey.get(key));
+    }
+    await op('addKeywords', { projectId: state.selected, texts, listId: target });
     $('kw-input').value = '';
-    if (added < texts.length) $('kw-error').textContent = `${texts.length - added} mot(s)-clé(s) déjà présent(s), ignoré(s).`;
+    showDuplicates(p, dups, repeated, f);
   } catch (err) {
     $('kw-error').textContent = err.message;
   }
 });
+
+// Mots-clés refusés car déjà suivis : où ils sont, et bouton pour les ranger dans la liste affichée
+function showDuplicates(p, dups, repeated, filter) {
+  const box = $('kw-error');
+  box.innerHTML = '';
+  if (!dups.length && !repeated) return;
+  const listName = (id) => (id && (p.lists || []).find((l) => l.id === id) || {}).name || 'Sans liste';
+  const parts = [];
+  if (dups.length) {
+    const shown = dups.slice(0, 5).map((k) => `« ${escapeHtml(k.text)} » (liste ${escapeHtml(listName(k.listId))})`).join(', ');
+    parts.push(`${dups.length > 1 ? 'Déjà suivis dans ce projet' : 'Déjà suivi dans ce projet'} : ${shown}${dups.length > 5 ? ` et ${dups.length - 5} autre${dups.length > 6 ? 's' : ''}` : ''}.`);
+  }
+  if (repeated) parts.push(`${repeated} en double dans votre saisie.`);
+  // Dans une liste précise (ou « Sans liste ») : proposer d'y ranger ceux qui sont ailleurs
+  const dest = filter === 'all' ? undefined : filter === 'none' ? null : filter;
+  const movable = dest === undefined ? [] : dups.filter((k) => (k.listId || null) !== dest);
+  box.innerHTML = parts.join(' ') + (movable.length
+    ? ` <button type="button" class="link-btn" id="kw-move-dups">Ranger ${movable.length > 1 ? 'ces mots-clés' : 'ce mot-clé'} dans « ${escapeHtml(dest ? listName(dest) : 'Sans liste')} »</button>`
+    : '');
+  const btn = $('kw-move-dups');
+  if (btn) btn.addEventListener('click', async () => {
+    try {
+      await op('moveKeywords', { projectId: p.id, keywordIds: movable.map((k) => k.id), listId: dest });
+      box.innerHTML = '';
+      $('kw-ok').textContent = `✓ ${movable.length > 1 ? `${movable.length} mots-clés rangés` : 'Mot-clé rangé'} dans « ${dest ? listName(dest) : 'Sans liste'} ».`;
+      setTimeout(() => { $('kw-ok').textContent = ''; }, 5000);
+    } catch (err) { box.textContent = err.message; }
+  });
+}
 
 $('kw-input').addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey && !$('kw-input').value.includes('\n')) {
