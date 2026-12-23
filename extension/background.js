@@ -128,7 +128,8 @@ function alertsOf(p) {
     drop: [0, 3, 5, 10].includes(drop) ? drop : 5,
     top10: a.top10 !== false,
     target: a.target !== false,
-    notify: ['auto', 'all', 'none'].includes(a.notify) ? a.notify : 'auto'
+    notify: ['auto', 'all', 'none'].includes(a.notify) ? a.notify : 'auto',
+    sound: a.sound !== false
   };
 }
 
@@ -136,10 +137,15 @@ function alertsOf(p) {
 function paceOf(p) {
   const c = (p && p.pace) || {};
   const every = parseInt(c.every, 10), pause = parseInt(c.pause, 10);
+  const retryDelay = parseInt(c.retryDelay, 10), retryTries = parseInt(c.retryTries, 10);
   return {
     jitter: c.jitter !== false,
-    every: every >= 1 && every <= 100 ? every : 0,
-    pause: pause >= 1 && pause <= 15 ? pause : 2
+    every: every >= 1 && every <= 200 ? every : 0,
+    pause: pause >= 1 && pause <= 60 ? pause : 2,
+    // En cas de captcha : attendre l'utilisateur, ou réessayer seul plus tard
+    onCaptcha: c.onCaptcha === 'retry' ? 'retry' : 'wait',
+    retryDelay: retryDelay >= 5 && retryDelay <= 240 ? retryDelay : 45,
+    retryTries: retryTries >= 1 && retryTries <= 10 ? retryTries : 3
   };
 }
 
@@ -170,7 +176,7 @@ async function saveAlerts(projectId, list) {
 }
 
 // Positions des concurrents et pages en double recalculées depuis les SERP enregistrées
-async function enrichFromSerp(p) {
+async function enrichFromSerp(p, keepMissing = false) {
   const keys = p.keywords.map((k) => serpKey(k.id));
   const store = keys.length ? await chrome.storage.local.get(keys) : {};
   const comps = p.competitors || [];
@@ -178,7 +184,7 @@ async function enrichFromSerp(p) {
     const byDay = new Map((store[serpKey(k.id)] || []).map((x) => [localDay(x.t), x]));
     for (const c of k.checks) {
       const snap = byDay.get(localDay(c.t));
-      if (!snap) { delete c.cp; continue; }
+      if (!snap) { if (!keepMissing) delete c.cp; continue; }
       if (comps.length) c.cp = PG.competitorPositions(snap.r, comps); else delete c.cp;
       const alt = PG.ownExtra(snap.r, p.domain, c.url);
       if (alt.length) c.alt = alt; else delete c.alt;
@@ -515,19 +521,102 @@ const ops = {
   }
 };
 
-// Restaure une sauvegarde. choices : { projects: { [idDansLeFichier]: 'replace' | 'copy' | 'skip' },
-// history, serp, gsc, settings : booléens }
+// Fusionne un projet du fichier dans un projet existant : listes et mots-clés manquants ajoutés,
+// historique complété jour par jour (prefer = 'mine' garde vos relevés, 'file' prend ceux du fichier).
+async function mergeProject(tgt, src, item, choices, res, writes) {
+  const preferFile = choices.prefer === 'file';
+  const listMap = new Map();
+  tgt.lists = tgt.lists || [];
+  for (const l of src.lists || []) {
+    let t = tgt.lists.find((x) => x.name.trim().toLowerCase() === l.name.trim().toLowerCase());
+    if (!t) { t = { id: PG.uid(), name: l.name }; tgt.lists.push(t); res.lists++; }
+    listMap.set(l.id, t.id);
+  }
+  const kwMap = new Map();
+  for (const k of src.keywords) {
+    const key = PG.normalizeKeyword(k.text);
+    let t = tgt.keywords.find((x) => PG.normalizeKeyword(x.text) === key);
+    if (!t) {
+      t = { ...k, id: PG.uid(), listId: k.listId ? listMap.get(k.listId) || null : null, checks: [] };
+      tgt.keywords.push(t);
+      res.keywords++;
+    } else if (!t.target && k.target) t.target = k.target;
+    kwMap.set(k.id, t.id);
+    if (choices.history && (k.checks || []).length) {
+      const byDay = new Map((t.checks || []).map((c) => [localDay(c.t), c]));
+      for (const c of k.checks) {
+        const d = localDay(c.t);
+        if (!byDay.has(d) || preferFile) { byDay.set(d, c); res.checks++; }
+      }
+      t.checks = [...byDay.values()].sort((a, b) => a.t - b.t).slice(-MAX_CHECKS);
+    }
+  }
+  if (choices.serp) {
+    for (const [oldId, list] of Object.entries(item.serp || {})) {
+      const newId = kwMap.get(oldId);
+      if (!newId || !Array.isArray(list)) continue;
+      const key = serpKey(newId);
+      const { [key]: mine = [] } = writes[key] ? { [key]: writes[key] } : await chrome.storage.local.get(key);
+      const byDay = new Map(mine.map((x) => [localDay(x.t), x]));
+      for (const x of list) { const d = localDay(x.t); if (!byDay.has(d) || preferFile) { byDay.set(d, x); res.serp++; } }
+      writes[key] = [...byDay.values()].sort((a, b) => a.t - b.t).slice(-MAX_SNAPSHOTS);
+    }
+  }
+  if (choices.alerts && Array.isArray(item.alerts) && item.alerts.length) {
+    const key = 'alerts:' + tgt.id;
+    const { [key]: mine = [] } = await chrome.storage.local.get(key);
+    const seen = new Set(mine.map((a) => `${a.t}|${a.kw}|${a.type}`));
+    const extra = item.alerts.filter((a) => !seen.has(`${a.t}|${a.kw}|${a.type}`)).map((a) => ({ ...a, kwId: kwMap.get(a.kwId) || a.kwId }));
+    writes[key] = [...mine, ...extra].sort((a, b) => a.t - b.t).slice(-MAX_ALERTS);
+  }
+  if (choices.notes && (src.notes || []).length) {
+    const seen = new Set((tgt.notes || []).map((n) => `${localDay(n.t)}|${n.text}`));
+    const extra = src.notes.filter((n) => !seen.has(`${localDay(n.t)}|${n.text}`)).map((n) => ({ ...n, id: PG.uid(), kwId: n.kwId ? kwMap.get(n.kwId) || null : null }));
+    tgt.notes = [...(tgt.notes || []), ...extra].sort((a, b) => a.t - b.t);
+  }
+  if (choices.gsc && item.gsc) {
+    const key = 'gsc:' + tgt.id;
+    const { [key]: mine } = await chrome.storage.local.get(key);
+    if (!mine || preferFile) { writes[key] = item.gsc; res.gsc++; }
+    if (src.gsc && (!tgt.gsc || preferFile)) tgt.gsc = src.gsc;
+    for (const [oldId, data] of Object.entries(item.gscPages || {})) {
+      const newId = kwMap.get(oldId);
+      if (newId && data) writes['gscpg:' + newId] = data;
+    }
+  }
+  if (choices.projectSettings) {
+    for (const f of ['country', 'depth', 'pages', 'delay', 'serpPages', 'schedule', 'competitors', 'alerts', 'pace']) {
+      if (src[f] !== undefined) tgt[f] = JSON.parse(JSON.stringify(src[f]));
+    }
+    tgt.alerts = alertsOf(tgt);
+    tgt.pace = paceOf(tgt);
+  }
+}
+
+// Restaure une sauvegarde. choices : { projects: { [idDansLeFichier]: 'merge[:idCible]' | 'replace' | 'copy' | 'skip' },
+// history, serp, gsc, alerts, notes, settings, projectSettings : booléens ; prefer : 'mine' | 'file' }
 ops.importBackup = async ({ backup, choices }) => {
   if (!backup || backup.format !== 'position-google-backup') throw new Error('Ce fichier n’est pas une sauvegarde SerPosition.');
+  choices = { alerts: true, notes: true, ...choices };
   const projects = await getProjects();
-  const res = { replaced: 0, copied: 0, keywords: 0, checks: 0, serp: 0, gsc: 0, settings: false };
+  const res = { replaced: 0, copied: 0, merged: 0, lists: 0, keywords: 0, checks: 0, serp: 0, gsc: 0, settings: false };
   const writes = {};
   const removals = [];
+  const merged = [];
   for (const item of backup.projects || []) {
     const mode = (choices.projects || {})[item.project.id] || 'skip';
     if (mode === 'skip') continue;
     const src = JSON.parse(JSON.stringify(item.project));
     if (!choices.history) for (const k of src.keywords) k.checks = [];
+    if (mode === 'merge' || mode.startsWith('merge:')) {
+      const tgt = projects.find((p) => p.id === (mode === 'merge' ? src.id : mode.slice(6)));
+      if (!tgt) continue;
+      await mergeProject(tgt, src, item, choices, res, writes);
+      merged.push(tgt);
+      res.merged++;
+      continue;
+    }
+    if (!choices.notes) delete src.notes;
     let project = src;
     let kwMap = new Map(src.keywords.map((k) => [k.id, k.id]));
     const existingIdx = projects.findIndex((p) => p.id === src.id);
@@ -547,7 +636,9 @@ ops.importBackup = async ({ backup, choices }) => {
     } else if (existingIdx >= 0) {
       const old = projects[existingIdx];
       for (const k of old.keywords) removals.push(serpKey(k.id), 'gscpg:' + k.id);
-      removals.push('gsc:' + old.id, 'alerts:' + old.id);
+      removals.push('gsc:' + old.id);
+      if (choices.alerts) removals.push('alerts:' + old.id);
+      if (!choices.notes && old.notes) project.notes = old.notes;
       projects[existingIdx] = project;
       res.replaced++;
     } else {
@@ -565,10 +656,13 @@ ops.importBackup = async ({ backup, choices }) => {
       }
     }
     if (choices.gsc && item.gsc) { writes['gsc:' + project.id] = item.gsc; res.gsc++; }
-    if (choices.history && Array.isArray(item.alerts) && item.alerts.length) {
+    if (choices.alerts && Array.isArray(item.alerts) && item.alerts.length) {
       writes['alerts:' + project.id] = item.alerts.map((a) => ({ ...a, kwId: kwMap.get(a.kwId) || a.kwId }));
     }
-    if (project.notes) project.notes = project.notes.map((n) => ({ ...n, kwId: n.kwId ? kwMap.get(n.kwId) || null : null }));
+    if (project.notes) {
+      const ids = new Set(project.keywords.map((k) => k.id));
+      project.notes = project.notes.map((n) => ({ ...n, kwId: n.kwId ? kwMap.get(n.kwId) || (ids.has(n.kwId) ? n.kwId : null) : null }));
+    }
     if (choices.gsc) {
       for (const [oldId, data] of Object.entries(item.gscPages || {})) {
         const newId = kwMap.get(oldId);
@@ -580,8 +674,10 @@ ops.importBackup = async ({ backup, choices }) => {
   const keep = new Set(Object.keys(writes));
   const toRemove = removals.filter((k) => !keep.has(k));
   if (toRemove.length) await chrome.storage.local.remove(toRemove);
-  await setProjects(projects);
   for (const [k, v] of Object.entries(writes)) await chrome.storage.local.set({ [k]: v });
+  // Projets fusionnés : positions des concurrents et pages en double recalculées depuis les SERP réunies
+  if (choices.serp) for (const p of merged) await enrichFromSerp(p, true);
+  await setProjects(projects);
   if (choices.settings && backup.settings && backup.settings.gscConfig) {
     const cfg = await gscConfig();
     const inc = backup.settings.gscConfig;
@@ -761,6 +857,8 @@ async function onRunSerp(msg) {
   run.expected = null;
   run.status = 'running';
   run.blockedKind = null;
+  run.captchaRetries = 0;
+  if (run.pausedUntil) { run.pausedUntil = null; run.retryReason = null; chrome.alarms.clear('run-resume').catch(() => {}); }
 
   const item = run.items[run.index];
   const results = Array.isArray(msg.results) ? msg.results : [];
@@ -846,7 +944,29 @@ async function onPageTimeout() {
 
 async function onBlocked(kind, sender) {
   clearTimeout(pageTimer);
+  clearTimeout(delayTimer);
+  const pace = run.pace || {};
+  // Option « réessayer plus tard » : on met la vérification de côté, sans rien contourner
+  if (kind === 'captcha' && pace.onCaptcha === 'retry' && (run.captchaRetries || 0) < (pace.retryTries || 3)) {
+    run.captchaRetries = (run.captchaRetries || 0) + 1;
+    run.retryReason = 'captcha';
+    run.status = 'running';
+    run.blockedKind = null;
+    run.pausedUntil = Date.now() + Math.round((pace.retryDelay || 45) * 60000 * (0.8 + Math.random() * 0.4));
+    await saveRun();
+    await chrome.alarms.create('run-resume', { when: run.pausedUntil });
+    const proj = (await getProjects()).find((x) => x.id === run.projectId);
+    if (alertsOf(proj).notify !== 'none') {
+      const d = new Date(run.pausedUntil);
+      notify('retry-' + run.projectId, 'SerPosition : captcha, nouvel essai plus tard',
+        `Google demande une vérification (projet ${run.projectName}). Nouvel essai automatique vers ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} (essai ${run.captchaRetries}/${pace.retryTries || 3}). Vous pouvez aussi le résoudre vous-même dans l’onglet Google.`);
+    }
+    return;
+  }
   run.status = 'blocked';
+  run.retryReason = null;
+  run.pausedUntil = null;
+  chrome.alarms.clear('run-resume').catch(() => {});
   run.blockedKind = kind;
   await saveRun();
   try {
@@ -859,6 +979,23 @@ async function onBlocked(kind, sender) {
     kind === 'consent'
       ? `Google demande votre choix pour les cookies (projet ${run.projectName}). Faites votre choix dans l’onglet Google.`
       : `Google demande de confirmer que vous n’êtes pas un robot (projet ${run.projectName}). Résolvez la vérification dans l’onglet Google.`);
+  const proj = (await getProjects()).find((x) => x.id === run.projectId);
+  if (alertsOf(proj).sound) playSound().catch(() => {});
+}
+
+// ---------- Alerte sonore (document hors écran : un service worker ne peut pas jouer de son) ----------
+
+async function playSound() {
+  if (!chrome.offscreen) return;
+  const url = chrome.runtime.getURL('offscreen.html');
+  const open = chrome.runtime.getContexts
+    ? (await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'], documentUrls: [url] })).length > 0
+    : false;
+  if (!open) {
+    await chrome.offscreen.createDocument({ url: 'offscreen.html', reasons: ['AUDIO_PLAYBACK'], justification: 'Alerte sonore quand Google demande une vérification' });
+  }
+  await chrome.runtime.sendMessage({ type: 'play-sound', target: 'offscreen' });
+  setTimeout(() => chrome.offscreen.closeDocument().catch(() => {}), 4000);
 }
 
 async function endRun(status, message) {
@@ -1088,6 +1225,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         await restoreRun();
         if (isActive() && sender.tab && sender.tab.id === run.tabId) await onRunSerp(msg);
         else await onManualSerp(msg);
+        return true;
+      }
+      case 'test-sound': {
+        await playSound();
         return true;
       }
       case 'blocked': {

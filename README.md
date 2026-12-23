@@ -1,7 +1,7 @@
 # SerPosition
 
 > Sources de l'extension Chrome et releases : [télécharger la dernière version](https://github.com/dev-leturfu/SerPosition/releases/latest) (zip à installer).
-> Version actuelle : v2.3.2 · © 2026 [LeTurfu](https://www.leturfu.com)
+> Version actuelle : v2.4.0 · © 2026 [LeTurfu](https://www.leturfu.com)
 
 ![Aperçu de SerPosition](docs/screenshots/00-apercu.png)
 
@@ -39,7 +39,7 @@ Côté technique : `openMachine` dans `app.js`, SERP stockées dans `serp:<id du
 
 ![Onglet Visibilité : courbes de visibilité du site et de trois concurrents, tableau comparatif](docs/screenshots/04-visibilite-concurrents.png)
 
-Jusqu'à 5 domaines concurrents par projet, avec leur historique recalculé à partir des SERP déjà enregistrées. La visibilité est la part des clics estimés selon la position (100 % = tous les mots-clés en 1re position). Onglet « Alertes » à côté : perte de places, entrée ou sortie du top 10, autre page que la cible, avec notification et résumé après les vérifications automatiques.
+Jusqu'à 5 domaines concurrents par projet, avec leur historique recalculé à partir des SERP déjà enregistrées. La visibilité est la part des clics estimés selon la position (100 % = tous les mots-clés en 1re position). Le menu « Listes analysées » choisit une ou plusieurs listes à comparer (par défaut, la liste affichée dans le tableau). Onglet « Alertes » à côté : perte de places, entrée ou sortie du top 10, autre page que la cible, avec notification et résumé après les vérifications automatiques.
 
 Côté technique : `PA.visibility` et `PA.competitorTable` dans `analytics.js`, positions des concurrents stockées dans chaque relevé (`cp`, tableau aligné sur `project.competitors`), alertes calculées par `computeAlerts` dans `background.js` et stockées dans `alerts:<id du projet>`.
 
@@ -70,10 +70,10 @@ Côté technique : `extension/report.html`, `report.js`, `report.css` (styles d'
 ### Autres fonctions
 
 - **Vérification automatique** les jours et à l'heure choisis (`chrome.alarms`), créneau manqué rattrapé dans les 20 h, file d'attente de projets.
-- **Rythme anti-captcha** : pauses aléatoires, grande pause toutes les 10, 20 ou 30 recherches ; pause et notification si Google affiche un captcha.
+- **Rythme anti-captcha** : pauses aléatoires, grande pause réglable (nombre de recherches, durée en minutes) ; en cas de captcha, pause avec notification et alerte sonore, ou nouvel essai automatique plus tard (délai et nombre d'essais réglables). Aucun captcha n'est résolu automatiquement.
 - **Annotations** datées sur les graphiques.
 - **Panneau sur les pages Google** : numéros de position et position de vos sites pendant vos propres recherches.
-- **Sauvegarde complète** (tout ou choix manuel) et restauration dans une autre session.
+- **Exporter / Importer** : sauvegarde `.json` complète ou au choix (par projet, par liste, période, alertes, annotations), export `.csv` des relevés, import en remplacement, en copie ou par **fusion** dans un projet existant.
 
 ## Stack technique
 
@@ -94,6 +94,7 @@ extension/            l'extension, à charger dans Chrome
   analytics.js        analyses partagées (visibilité, cannibalisation, opportunités, mouvements)
   content.js/.css     lecture des pages Google et panneau de positions
   blocked.js          détection captcha / choix des cookies
+  offscreen.html/.js  alerte sonore (un service worker ne peut pas jouer de son)
   app.html/.js/.css   tableau de bord
   insights.js         carte « Analyses », concurrents, annotations, rapport (tableau de bord)
   report.html/.js/.css  rapport imprimable
@@ -146,9 +147,12 @@ Sans objet (extension installée localement). Voir la section précédente.
 node tests/engine.test.js      # migration, vérifications, positions, captcha, programmation
 node tests/engine3.test.js     # un relevé par jour, SERP, file d'attente, listes, sauvegarde
 node tests/engine22.test.js    # concurrents, alertes, éléments Google, rythme, annotations, analyses, rangement de l'historique
+node tests/engine24.test.js    # grande pause réglable, captcha « réessayer plus tard », alerte sonore, import par fusion
 node tests/gsc.test.js         # Search Console : comptes, propriétés, requêtes, pages, renouvellement des jetons
 python3 tests/navigateur/test1.py   # vraie extension dans Chrome : interface, listes, scan, Time Machine
 python3 tests/navigateur/test3.py   # concurrents, alertes, analyses, annotations, rapport, rythme
+python3 tests/navigateur/test5.py   # rythme et captcha dans le formulaire, Exporter / Importer, CSV, fusion
+python3 tests/navigateur/test6.py   # Analyses : choix d'une ou plusieurs listes comparées aux concurrents
 python3 tests/navigateur/test4.py   # cas limites et gros volume (300 mots-clés × 120 jours)
 python3 tests/navigateur/captures.py  # régénère docs/screenshots
 ```
@@ -161,12 +165,17 @@ Chaque test Node accepte en argument un autre dossier d'extension (par défaut `
 - **Un relevé par jour et par mot-clé** : un nouveau relevé le même jour remplace le précédent (relevés et SERP).
 - **Positions des concurrents** : tableau `cp` aligné sur l'ordre de `project.competitors`, 0 = absent ; recalculé depuis les SERP quand la liste change. L'ancien format objet reste lu (`PG.compPos`).
 - **Sélecteurs Google** (`content.js`) : Google change souvent son code ; la détection des éléments spéciaux est protégée et ne peut pas bloquer une vérification.
-- **Format de sauvegarde** : l'identifiant interne `position-google-backup` est conservé pour relire les anciennes sauvegardes.
+- **Format de sauvegarde** : l'identifiant interne `position-google-backup` est conservé pour relire les anciennes sauvegardes. Champ facultatif `period` (début de la période exportée).
+- **Import par fusion** (`mergeProject` dans `background.js`) : les mots-clés sont rapprochés par texte normalisé, les listes par nom, les relevés et SERP par jour local ; `choices.prefer` = `mine` ou `file` pour un jour présent des deux côtés. Les annotations et alertes déjà présentes ne sont pas dupliquées.
+- **Captcha « réessayer plus tard »** : `pace.onCaptcha = 'retry'` réutilise l'alarme `run-resume` de la grande pause (`run.retryReason = 'captcha'`, `run.captchaRetries`). Rien n'est contourné : on attend simplement puis on recharge la recherche. Après `pace.retryTries` essais, comportement normal (pause, notification, son).
+- **Listes analysées** : clé `insLists` (`{ [id du projet]: [id de liste | '-'] }`), préférence d'affichage non exportée ; absente = la carte Analyses suit le filtre du tableau (`insKeywords` dans `insights.js`).
+- **Alerte sonore** : jouée par un document hors écran (`chrome.offscreen`, permission `offscreen`), fermé après 4 s.
 - **Identifiant de l'extension** : il dépend du chemin du dossier chargé ; l'URI de redirection OAuth Search Console en dépend aussi.
 - Vérifications seulement quand Chrome est ouvert ; un créneau manqué est rattrapé dans les 20 h.
 
 ## Historique des versions
 
+- **2.4.0** : choix d'une ou plusieurs listes dans les Analyses, captcha « réessayer plus tard », alerte sonore, grande pause personnalisable, boutons Exporter / Importer, export par liste et par période, export CSV, import par fusion.
 - **2.3.2** : un mot-clé déjà suivi dans une autre liste est signalé avec sa liste, et peut être rangé dans la liste affichée en un clic.
 - **2.3.1** : le tableau de bord occupe toute la largeur de l'écran.
 - **2.3.0** : l'extension devient SerPosition ; mention © LeTurfu ; graduations rondes sur les graphiques de visibilité.

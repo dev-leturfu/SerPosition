@@ -394,13 +394,16 @@ function renderRun(p, view = p) {
     text = `<b>${run.index + 1} / ${total}</b> · recherche de « ${escapeHtml(item.text)} »${pageTxt}…${auto}`;
     if (run.pausedUntil) {
       const d = new Date(run.pausedUntil);
-      text = `<b>${run.index + 1} / ${total}</b> · grande pause anti-captcha, reprise vers ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}${auto}`;
+      const hh = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+      text = run.retryReason === 'captcha'
+        ? `<b>${run.index + 1} / ${total}</b> · <span class="warn">captcha Google</span> : vérification mise de côté, nouvel essai vers ${hh} (essai ${run.captchaRetries}/${(run.pace && run.pace.retryTries) || 3})${auto}`
+        : `<b>${run.index + 1} / ${total}</b> · grande pause anti-captcha, reprise vers ${hh}${auto}`;
     }
     $('run-bar').style.width = `${Math.round((run.index / total) * 100)}%`;
     if (run.status === 'blocked') {
       $('blocked-text').innerHTML = run.blockedKind === 'consent'
         ? '<b>Google demande votre choix pour les cookies.</b> Faites votre choix dans l’onglet Google : la recherche reprendra toute seule.'
-        : '<b>Google demande de confirmer que vous n’êtes pas un robot.</b> Résolvez la vérification dans l’onglet Google : la recherche reprendra toute seule. Pour l’éviter, augmentez la pause entre deux recherches.';
+        : '<b>Google demande de confirmer que vous n’êtes pas un robot.</b> Résolvez la vérification dans l’onglet Google : la recherche reprendra toute seule. Pour l’éviter, augmentez la pause entre deux recherches, ou choisissez « Réessayer automatiquement plus tard » dans le rythme anti-captcha du projet.';
       $('blocked-notice').classList.remove('hidden');
     }
   } else if (mine && run.endedAt) {
@@ -1261,10 +1264,15 @@ function openForm(mode, focusSchedule = false) {
   form.alertNotify.value = al.notify || 'auto';
   form.alertTop10.checked = al.top10 !== false;
   form.alertTarget.checked = al.target !== false;
+  form.alertSound.checked = al.sound !== false;
   const pc = (mode === 'edit' && p && p.pace) || {};
   form.paceJitter.checked = pc.jitter !== false;
   form.paceEvery.value = String(pc.every || 0);
   form.pacePause.value = String(pc.pause || 2);
+  form.paceCaptcha.value = pc.onCaptcha === 'retry' ? 'retry' : 'wait';
+  form.paceRetryDelay.value = String(pc.retryDelay || 45);
+  form.paceRetryTries.value = String(pc.retryTries || 3);
+  syncPaceFields();
   form.scheduleEnabled.checked = sched.enabled || focusSchedule;
   form.time.value = sched.time;
   form.querySelectorAll('input[name=day]').forEach((cb) => { cb.checked = sched.days.includes(Number(cb.value)); });
@@ -1276,6 +1284,16 @@ function openForm(mode, focusSchedule = false) {
 
 $('schedule-enabled').addEventListener('change', (e) => setScheduleEnabled(e.target.checked));
 
+function syncPaceFields() {
+  const f = $('project-form');
+  const retry = f.paceCaptcha.value === 'retry';
+  f.querySelectorAll('.retry-field').forEach((el) => el.classList.toggle('hidden', !retry));
+  f.pacePause.disabled = Number(f.paceEvery.value) <= 0;
+}
+$('project-form').paceCaptcha.addEventListener('change', syncPaceFields);
+$('project-form').paceEvery.addEventListener('input', syncPaceFields);
+$('test-sound').addEventListener('click', () => op('test-sound').catch(() => {}));
+
 $('project-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const f = e.target;
@@ -1283,8 +1301,11 @@ $('project-form').addEventListener('submit', async (e) => {
     name: f.name.value, domain: f.domain.value, country: f.country.value, depth: f.depth.value, delay: f.delay.value,
     serpPages: f.serpPages.value,
     competitors: f.competitors.value,
-    alerts: { drop: f.alertDrop.value, notify: f.alertNotify.value, top10: f.alertTop10.checked, target: f.alertTarget.checked },
-    pace: { jitter: f.paceJitter.checked, every: f.paceEvery.value, pause: f.pacePause.value },
+    alerts: { drop: f.alertDrop.value, notify: f.alertNotify.value, top10: f.alertTop10.checked, target: f.alertTarget.checked, sound: f.alertSound.checked },
+    pace: {
+      jitter: f.paceJitter.checked, every: f.paceEvery.value, pause: f.pacePause.value,
+      onCaptcha: f.paceCaptcha.value, retryDelay: f.paceRetryDelay.value, retryTries: f.paceRetryTries.value
+    },
     scheduleEnabled: f.scheduleEnabled.checked,
     days: [...f.querySelectorAll('input[name=day]:checked')].map((cb) => Number(cb.value)),
     time: f.time.value
@@ -2088,10 +2109,13 @@ $('import-file').addEventListener('change', async (e) => {
 const fmtSize = (n) => (n > 1048576 ? (n / 1048576).toFixed(1).replace('.', ',') + ' Mo' : Math.max(1, Math.round(n / 1024)) + ' Ko');
 let backupFile = null;
 
+const BK_PARTS = ['project', 'history', 'serp', 'gsc', 'alerts', 'notes'];
+
 function bkTab(tab) {
   document.querySelectorAll('#backup-tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
   $('backup-export').classList.toggle('hidden', tab !== 'export');
   $('backup-import').classList.toggle('hidden', tab !== 'import');
+  $('backup-title').textContent = tab === 'export' ? '📤 Exporter' : '📥 Importer';
 }
 
 function bkChoices() {
@@ -2099,26 +2123,37 @@ function bkChoices() {
   const per = {};
   for (const p of state.projects) {
     const box = (what) => document.querySelector(`#bk-rows input[data-p="${p.id}"][data-w="${what}"]`);
-    per[p.id] = all ? { project: true, history: true, serp: true, gsc: true } : {
-      project: box('project').checked, history: box('history').checked, serp: box('serp').checked, gsc: box('gsc').checked
-    };
+    const sel = document.querySelector(`#bk-rows select[data-p="${p.id}"]`);
+    per[p.id] = all ? { project: true, history: true, serp: true, gsc: true, alerts: true, notes: true, list: '' }
+      : { ...Object.fromEntries(BK_PARTS.map((w) => [w, box(w).checked])), list: sel ? sel.value : '' };
   }
-  return { per, settings: all || $('bk-settings').checked };
+  return {
+    per, settings: all || $('bk-settings').checked,
+    since: Number($('bk-period').value) > 0 ? Date.now() - Number($('bk-period').value) * 86400000 : 0,
+    format: $('bk-format').value
+  };
 }
 
+// Mots-clés gardés selon la liste choisie ('' = toutes, '-' = sans liste)
+const bkKeywords = (p, list) => p.keywords.filter((k) => !list || (list === '-' ? !k.listId : k.listId === list));
+
 async function buildBackup() {
-  const { per, settings } = bkChoices();
+  const { per, settings, since } = bkChoices();
   const keys = ['gscConfig'];
   for (const p of state.projects) {
-    if (!per[p.id].project) continue;
-    if (per[p.id].serp) keys.push(...p.keywords.map((k) => 'serp:' + k.id));
-    if (per[p.id].history) keys.push('alerts:' + p.id);
-    if (per[p.id].gsc) keys.push('gsc:' + p.id, ...p.keywords.map((k) => 'gscpg:' + k.id));
+    const c = per[p.id];
+    if (!c.project) continue;
+    const kws = bkKeywords(p, c.list);
+    if (c.serp) keys.push(...kws.map((k) => 'serp:' + k.id));
+    if (c.alerts) keys.push('alerts:' + p.id);
+    if (c.gsc) keys.push('gsc:' + p.id, ...kws.map((k) => 'gscpg:' + k.id));
   }
   const store = await chrome.storage.local.get(keys);
+  const recent = (list) => (since ? list.filter((x) => x.t >= since) : list);
   const backup = {
     format: 'position-google-backup', version: 1,
     appVersion: chrome.runtime.getManifest().version, exportedAt: new Date().toISOString(),
+    period: since ? new Date(since).toISOString() : null,
     settings: settings && store.gscConfig ? { gscConfig: { clientId: store.gscConfig.clientId || '', accounts: store.gscConfig.accounts || [] } } : null,
     projects: []
   };
@@ -2126,43 +2161,91 @@ async function buildBackup() {
     const c = per[p.id];
     if (!c.project) continue;
     const project = JSON.parse(JSON.stringify(p));
-    if (!c.history) project.keywords.forEach((k) => { k.checks = []; });
+    const kws = bkKeywords(p, c.list);
+    const ids = new Set(kws.map((k) => k.id));
+    project.keywords = project.keywords.filter((k) => ids.has(k.id));
+    if (c.list) project.lists = (project.lists || []).filter((l) => l.id === c.list);
+    project.keywords.forEach((k) => { k.checks = c.history ? recent(k.checks || []) : []; });
     if (!c.gsc) delete project.gsc;
+    if (!c.notes) project.notes = [];
+    else if (c.list) project.notes = (project.notes || []).filter((n) => !n.kwId || ids.has(n.kwId));
     const serp = {};
-    if (c.serp) for (const k of p.keywords) if (store['serp:' + k.id]) serp[k.id] = store['serp:' + k.id];
+    if (c.serp) for (const k of kws) if (store['serp:' + k.id]) serp[k.id] = recent(store['serp:' + k.id]);
     const gscPages = {};
-    if (c.gsc) for (const k of p.keywords) if (store['gscpg:' + k.id]) gscPages[k.id] = store['gscpg:' + k.id];
-    backup.projects.push({ project, serp, gsc: c.gsc ? store['gsc:' + p.id] || null : null, gscPages, alerts: c.history ? store['alerts:' + p.id] || [] : [] });
+    if (c.gsc) for (const k of kws) if (store['gscpg:' + k.id]) gscPages[k.id] = store['gscpg:' + k.id];
+    const alerts = c.alerts ? recent(store['alerts:' + p.id] || []).filter((a) => !c.list || ids.has(a.kwId)) : [];
+    backup.projects.push({ project, serp, gsc: c.gsc ? store['gsc:' + p.id] || null : null, gscPages, alerts });
   }
   return backup;
+}
+
+// Export tableur : une ligne par relevé de position
+function backupToCsv(b) {
+  const q = (v) => { const t = String(v == null ? '' : v); return /[";\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+  const rows = [['Projet', 'Domaine', 'Liste', 'Mot-clé', 'Page cible', 'Date', 'Heure', 'Position', 'URL classée', 'Profondeur lue', 'Origine']];
+  for (const it of b.projects) {
+    const p = it.project;
+    const lists = new Map((p.lists || []).map((l) => [l.id, l.name]));
+    for (const k of p.keywords) {
+      for (const c of k.checks || []) {
+        const d = new Date(c.t);
+        rows.push([p.name, p.domain, lists.get(k.listId) || '', k.text, k.target || '', d.toLocaleDateString('fr-FR'),
+          d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
+          c.pos || `absent (> ${c.depth || ''})`, c.url || '', c.depth || '', String(c.source || '').startsWith('auto') ? 'programmée' : 'manuelle']);
+      }
+    }
+  }
+  return '\ufeff' + rows.map((r) => r.map(q).join(';')).join('\r\n');
+}
+
+function bkDefaultName() {
+  return `serposition-${$('bk-format').value === 'csv' ? 'releves' : 'sauvegarde'}-${new Date().toISOString().slice(0, 10)}`;
 }
 
 async function bkUpdateSize() {
   const b = await buildBackup();
   const n = b.projects.length;
-  $('bk-size').textContent = n ? `${n} projet${n > 1 ? 's' : ''} · environ ${fmtSize(JSON.stringify(b).length)}` : 'Rien de sélectionné';
-  $('bk-download').disabled = !n && !b.settings;
+  const csv = $('bk-format').value === 'csv';
+  $('bk-ext').textContent = csv ? '.csv' : '.json';
+  const rowsN = b.projects.reduce((t, it) => t + it.project.keywords.reduce((m, k) => m + (k.checks || []).length, 0), 0);
+  const size = csv ? backupToCsv(b).length : JSON.stringify(b).length;
+  $('bk-size').textContent = n
+    ? `${n} projet${n > 1 ? 's' : ''} · ${nf(rowsN)} relevé${rowsN > 1 ? 's' : ''} · environ ${fmtSize(size)}${csv ? ' · le format .csv ne se réimporte pas' : ''}`
+    : 'Rien de sélectionné';
+  $('bk-download').disabled = !n && !(b.settings && !csv);
 }
 
 function renderBackupRows() {
   $('bk-rows').innerHTML = state.projects.map((p) => {
     const checks = p.keywords.reduce((n, k) => n + k.checks.length, 0);
     const box = (w, label) => `<td class="num"><input type="checkbox" data-p="${p.id}" data-w="${w}" checked title="${label}"></td>`;
+    const lists = p.lists || [];
+    const sel = lists.length
+      ? `<select data-p="${p.id}" class="bk-list"><option value="">Toutes</option>${lists.map((l) => `<option value="${l.id}">${escapeHtml(l.name)}</option>`).join('')}<option value="-">Sans liste</option></select>`
+      : '<span class="muted small">—</span>';
     return `<tr><td><b>${escapeHtml(p.name)}</b><br><span class="muted small">${escapeHtml(p.domain)} · ${p.keywords.length} mots-clés · ${nf(checks)} relevés</span></td>
-      ${box('project', 'Projet, listes et mots-clés')}${box('history', 'Historique')}${box('serp', 'SERP')}${box('gsc', 'Search Console')}</tr>`;
-  }).join('') || '<tr><td colspan="5" class="muted">Aucun projet.</td></tr>';
+      ${box('project', 'Projet, listes et mots-clés')}<td>${sel}</td>${box('history', 'Historique')}${box('serp', 'SERP')}${box('gsc', 'Search Console')}${box('alerts', 'Alertes')}${box('notes', 'Annotations')}</tr>`;
+  }).join('') || '<tr><td colspan="8" class="muted">Aucun projet.</td></tr>';
 }
 
-$('backup-btn').addEventListener('click', async () => {
-  bkTab('export');
+function openBackup(tab) {
+  bkTab(tab);
   renderBackupRows();
   $('bk-custom').classList.toggle('hidden', document.querySelector('input[name=bk-mode]:checked').value !== 'custom');
+  $('bk-filename').value = bkDefaultName();
   $('bk-error').textContent = '';
   $('bk-ok').textContent = '';
   openModal('backup');
-  await bkUpdateSize();
+  if (tab === 'export') bkUpdateSize();
+}
+$('backup-btn').addEventListener('click', () => openBackup('export'));
+$('restore-btn').addEventListener('click', () => openBackup('import'));
+$('backup-tabs').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  bkTab(b.dataset.tab);
+  if (b.dataset.tab === 'export') bkUpdateSize();
 });
-$('backup-tabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) bkTab(b.dataset.tab); });
 document.querySelectorAll('input[name=bk-mode]').forEach((r) => r.addEventListener('change', () => {
   $('bk-custom').classList.toggle('hidden', r.value !== 'custom' || !r.checked);
   bkUpdateSize();
@@ -2172,20 +2255,37 @@ $('bk-rows').addEventListener('change', (e) => {
   if (!cb.dataset.p) return;
   const row = (w) => document.querySelector(`#bk-rows input[data-p="${cb.dataset.p}"][data-w="${w}"]`);
   // Sans le projet, rien d'autre n'a de sens ; cocher un détail recoche le projet
-  if (cb.dataset.w === 'project') ['history', 'serp', 'gsc'].forEach((w) => { row(w).checked = cb.checked; });
-  else if (cb.checked) row('project').checked = true;
+  if (cb.dataset.w === 'project') BK_PARTS.slice(1).forEach((w) => { row(w).checked = cb.checked; });
+  else if (cb.dataset.w && cb.checked) row('project').checked = true;
   bkUpdateSize();
 });
+document.querySelectorAll('[data-bk-all]').forEach((btn) => btn.addEventListener('click', () => {
+  const on = btn.dataset.bkAll === '1';
+  document.querySelectorAll('#bk-rows input[type=checkbox]').forEach((cb) => { cb.checked = on; });
+  bkUpdateSize();
+}));
 $('bk-settings').addEventListener('change', bkUpdateSize);
+$('bk-period').addEventListener('change', bkUpdateSize);
+$('bk-format').addEventListener('change', () => {
+  const v = $('bk-filename').value.trim();
+  if (!v || /^serposition-(sauvegarde|releves)-\d{4}-\d{2}-\d{2}$/.test(v)) $('bk-filename').value = bkDefaultName();
+  bkUpdateSize();
+});
 $('bk-download').addEventListener('click', async () => {
   const backup = await buildBackup();
+  const csv = $('bk-format').value === 'csv';
+  const name = ($('bk-filename').value.trim().replace(/\.(json|csv)$/i, '').replace(/[\\/:*?"<>|]+/g, '-') || bkDefaultName()) + (csv ? '.csv' : '.json');
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(backup)], { type: 'application/json' }));
-  const d = new Date();
-  a.download = `serposition-sauvegarde-${d.toISOString().slice(0, 10)}.json`;
+  a.href = URL.createObjectURL(csv ? new Blob([backupToCsv(backup)], { type: 'text/csv;charset=utf-8' }) : new Blob([JSON.stringify(backup)], { type: 'application/json' }));
+  a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 });
+
+function bkSyncMerge() {
+  const any = [...document.querySelectorAll('#bk-import-rows select')].some((s) => s.value.startsWith('merge'));
+  $('bk-merge-opts').classList.toggle('hidden', !any);
+}
 
 $('bk-choose').addEventListener('click', () => { $('bk-file').value = ''; $('bk-file').click(); });
 $('bk-file').addEventListener('change', async (e) => {
@@ -2201,27 +2301,38 @@ $('bk-file').addEventListener('change', async (e) => {
     backupFile = data;
   } catch (err) {
     backupFile = null;
-    $('bk-error').textContent = 'Fichier illisible : ' + err.message + '.';
+    $('bk-error').textContent = /\.csv$/i.test(file.name)
+      ? 'Un fichier .csv de relevés ne se réimporte pas ici : choisissez une sauvegarde .json. Pour des mots-clés en CSV, utilisez « Importer » dans la liste des mots-clés du projet.'
+      : 'Fichier illisible : ' + err.message + '.';
     return;
   }
   const d = backupFile;
-  $('bk-meta').textContent = `Sauvegarde du ${fmtDate(new Date(d.exportedAt).getTime())} (version ${d.appVersion}) · ${d.projects.length} projet${d.projects.length > 1 ? 's' : ''}${d.settings ? ' · réglages Search Console inclus' : ''}.`;
+  $('bk-meta').textContent = `Sauvegarde du ${fmtDate(new Date(d.exportedAt).getTime())} (version ${d.appVersion}) · ${d.projects.length} projet${d.projects.length > 1 ? 's' : ''}${d.period ? ` · historique depuis le ${fmtDate(new Date(d.period).getTime())}` : ''}${d.settings ? ' · réglages Search Console inclus' : ''}.`;
   $('bk-import-rows').innerHTML = d.projects.map((it) => {
     const p = it.project;
     const checks = p.keywords.reduce((n, k) => n + (k.checks || []).length, 0);
     const serp = Object.values(it.serp || {}).reduce((n, l) => n + l.length, 0);
     const exists = state.projects.find((x) => x.id === p.id);
     const sameDomain = !exists && state.projects.find((x) => x.domain === p.domain);
+    let opts;
+    if (exists) {
+      opts = `<option value="merge">Fusionner avec « ${escapeHtml(exists.name)} »</option><option value="replace">Remplacer « ${escapeHtml(exists.name)} »</option><option value="copy">Ajouter en copie</option>`;
+    } else if (sameDomain) {
+      opts = `<option value="merge:${sameDomain.id}">Fusionner avec « ${escapeHtml(sameDomain.name)} » (même domaine)</option><option value="copy">Ajouter comme nouveau projet</option>`;
+    } else {
+      opts = '<option value="copy">Ajouter</option>';
+    }
+    const others = state.projects.filter((x) => x !== exists && x !== sameDomain);
+    if (others.length) opts += `<optgroup label="Fusionner avec un autre projet">${others.map((x) => `<option value="merge:${x.id}">${escapeHtml(x.name)}</option>`).join('')}</optgroup>`;
     return `<tr><td><b>${escapeHtml(p.name)}</b><br><span class="muted small">${escapeHtml(p.domain)}</span></td>
-      <td class="small">${p.keywords.length} mots-clés · ${(p.lists || []).length} listes<br>${nf(checks)} relevés · ${nf(serp)} SERP${it.gsc ? ' · Search Console' : ''}</td>
-      <td><select data-bk="${p.id}">
-        ${exists ? `<option value="replace">Remplacer « ${escapeHtml(exists.name)} »</option><option value="copy">Ajouter en copie</option>` : '<option value="copy">Ajouter</option>'}
-        <option value="skip">Ne pas importer</option>
-      </select>${sameDomain ? `<br><span class="small warn">Un projet « ${escapeHtml(sameDomain.name)} » suit déjà ce domaine</span>` : ''}</td></tr>`;
+      <td class="small">${p.keywords.length} mots-clés · ${(p.lists || []).length} listes<br>${nf(checks)} relevés · ${nf(serp)} SERP${it.gsc ? ' · Search Console' : ''}${(it.alerts || []).length ? ` · ${nf(it.alerts.length)} alertes` : ''}${(p.notes || []).length ? ` · ${p.notes.length} annotations` : ''}</td>
+      <td><select data-bk="${p.id}">${opts}<option value="skip">Ne pas importer</option></select></td></tr>`;
   }).join('');
   $('bk-i-settings').closest('label').classList.toggle('hidden', !d.settings);
+  bkSyncMerge();
   $('bk-preview').classList.remove('hidden');
 });
+$('bk-import-rows').addEventListener('change', bkSyncMerge);
 
 $('bk-restore').addEventListener('click', async () => {
   if (!backupFile) return;
@@ -2233,30 +2344,40 @@ $('bk-restore').addEventListener('click', async () => {
   if (replacing && !confirm(`${replacing} projet${replacing > 1 ? 's' : ''} existant${replacing > 1 ? 's' : ''} ser${replacing > 1 ? 'ont' : 'a'} remplacé${replacing > 1 ? 's' : ''} par la version du fichier (son historique actuel sera remplacé). Continuer ?`)) return;
   $('bk-error').textContent = '';
   const btn = $('bk-restore');
+  const label = btn.textContent;
   btn.disabled = true;
   btn.textContent = 'Import en cours…';
   try {
     const r = await op('importBackup', {
       backup: backupFile,
-      choices: { projects, history: $('bk-i-history').checked, serp: $('bk-i-serp').checked, gsc: $('bk-i-gsc').checked, settings: $('bk-i-settings').checked }
+      choices: {
+        projects, history: $('bk-i-history').checked, serp: $('bk-i-serp').checked, gsc: $('bk-i-gsc').checked,
+        alerts: $('bk-i-alerts').checked, notes: $('bk-i-notes').checked, settings: $('bk-i-settings').checked,
+        prefer: document.querySelector('input[name=bk-prefer]:checked').value, projectSettings: $('bk-i-psettings').checked
+      }
     });
     state.serp = {};
     state.gsc = {}; state.gscIdx = {}; state.gscAgg = {};
     const parts = [];
+    if (r.merged) parts.push(`${r.merged} projet${r.merged > 1 ? 's' : ''} fusionné${r.merged > 1 ? 's' : ''}`);
     if (r.replaced) parts.push(`${r.replaced} projet${r.replaced > 1 ? 's' : ''} remplacé${r.replaced > 1 ? 's' : ''}`);
     if (r.copied) parts.push(`${r.copied} projet${r.copied > 1 ? 's' : ''} ajouté${r.copied > 1 ? 's' : ''}`);
-    parts.push(`${nf(r.keywords)} mots-clés`, `${nf(r.checks)} relevés`, `${nf(r.serp)} SERP`);
+    if (r.lists) parts.push(`${r.lists} liste${r.lists > 1 ? 's' : ''} ajoutée${r.lists > 1 ? 's' : ''}`);
+    const pl = (n, one, many) => `${nf(n)} ${n > 1 ? many : one}`;
+    parts.push(r.merged ? pl(r.keywords, 'mot-clé ajouté', 'mots-clés ajoutés') : pl(r.keywords, 'mot-clé', 'mots-clés'),
+      pl(r.checks, 'relevé', 'relevés'), `${nf(r.serp)} SERP`);
     if (r.gsc) parts.push(`${r.gsc} liaison${r.gsc > 1 ? 's' : ''} Search Console`);
     if (r.settings) parts.push('réglages Search Console');
     $('bk-ok').textContent = '✓ Import terminé : ' + parts.join(' · ') + '.';
     // Si le formulaire « Nouveau projet » était ouvert (première installation), on affiche les projets importés
-    if (state.view === 'form' && (r.replaced || r.copied)) { state.view = 'project'; state.selected = null; }
+    if (state.view === 'form' && (r.replaced || r.copied || r.merged)) { state.view = 'project'; state.selected = null; }
+    state.hist = {};
     await load();
   } catch (err) {
     $('bk-error').textContent = err.message;
   } finally {
     btn.disabled = false;
-    btn.textContent = '⬆ Importer';
+    btn.textContent = label;
   }
 });
 

@@ -7,6 +7,87 @@ state.alerts = {};          // alertes chargées, par projet
 state.alertsSeen = {};      // dernière consultation des alertes, par projet
 state.opp = { tab: 'untracked', filter: '', picked: new Set(), cache: null, msg: '' };
 state.noteKw = null;        // mot-clé de l'annotation en cours (null = projet)
+state.insLists = null;      // listes analysées, par projet : absent = liste affichée, sinon [id de liste | '-' (sans liste)]
+state.insListsOpen = false;
+
+// ---------- Listes analysées (carte « Analyses ») ----------
+
+async function loadInsLists() {
+  const { insLists = {} } = await chrome.storage.local.get('insLists');
+  state.insLists = insLists;
+}
+
+function insListChoice(p) {
+  const c = state.insLists && state.insLists[p.id];
+  if (!Array.isArray(c)) return null;
+  const ids = new Set(listsOf(p).map((l) => l.id));
+  const ok = c.filter((x) => x === '-' || ids.has(x));
+  return ok.length ? ok : null;
+}
+
+function insKeywords(p, view) {
+  const c = insListChoice(p);
+  if (!c) return view.keywords;
+  const ids = new Set(listsOf(p).map((l) => l.id));
+  return p.keywords.filter((k) => (k.listId && ids.has(k.listId) ? c.includes(k.listId) : c.includes('-')));
+}
+
+function insScopeText(p) {
+  const c = insListChoice(p);
+  if (!c) return filterName(p) ? `de la liste « ${escapeHtml(filterName(p))} »` : '';
+  const names = c.map((x) => (x === '-' ? 'Sans liste' : (listsOf(p).find((l) => l.id === x) || {}).name)).filter(Boolean);
+  return `${names.length > 1 ? 'des listes' : 'de la liste'} ${names.map((n) => `« ${escapeHtml(n)} »`).join(', ')}`;
+}
+
+function insListPicker(p) {
+  const lists = listsOf(p);
+  if (!lists.length) return '';
+  const c = insListChoice(p);
+  const hasLoose = p.keywords.some((k) => !k.listId || !lists.some((l) => l.id === k.listId));
+  const label = c
+    ? (c.length === 1 ? (c[0] === '-' ? 'Sans liste' : lists.find((l) => l.id === c[0]).name) : `${c.length} listes`)
+    : `Liste affichée${filterName(p) ? ` (${filterName(p)})` : ' (toutes)'}`;
+  const count = (id) => p.keywords.filter((k) => (id === '-' ? !k.listId || !lists.some((l) => l.id === k.listId) : k.listId === id)).length;
+  const box = (id, name) => `<label class="check-line"><input type="checkbox" data-inslist="${id}" ${c && c.includes(id) ? 'checked' : ''}><span>${escapeHtml(name)} <span class="muted">· ${count(id)}</span></span></label>`;
+  return `<details class="ins-lists" id="ins-lists" ${state.insListsOpen ? 'open' : ''}>
+    <summary>Listes analysées : <b>${escapeHtml(label)}</b></summary>
+    <div class="ins-lists-pop">
+      <label class="check-line"><input type="radio" name="ins-mode" value="follow" ${c ? '' : 'checked'}><span>Suivre la liste affichée dans le tableau</span></label>
+      <label class="check-line"><input type="radio" name="ins-mode" value="pick" ${c ? 'checked' : ''}><span>Choisir une ou plusieurs listes :</span></label>
+      <div class="ins-lists-boxes">${lists.map((l) => box(l.id, l.name)).join('')}${hasLoose ? box('-', 'Sans liste') : ''}</div>
+      <div class="ins-lists-foot"><button type="button" class="link-btn" data-insall="1">Tout cocher</button> · <button type="button" class="link-btn" data-insall="0">Tout décocher</button></div>
+    </div>
+  </details>`;
+}
+
+function saveInsLists(p, choice) {
+  state.insLists = state.insLists || {};
+  if (choice && choice.length) state.insLists[p.id] = choice; else delete state.insLists[p.id];
+  chrome.storage.local.set({ insLists: state.insLists });
+  renderInsights(p, { ...p, keywords: visibleKeywords(p) });
+}
+
+function bindInsListPicker(p) {
+  const d = $('ins-lists');
+  if (!d) return;
+  d.addEventListener('toggle', () => { state.insListsOpen = d.open; });
+  const boxes = () => [...d.querySelectorAll('[data-inslist]')];
+  const picked = () => boxes().filter((b) => b.checked).map((b) => b.dataset.inslist);
+  d.addEventListener('change', (e) => {
+    const t = e.target;
+    if (t.name === 'ins-mode') {
+      if (t.value === 'follow') return saveInsLists(p, null);
+      // Choisir : part de la liste affichée, sinon de toutes
+      const f = currentFilter(p);
+      const start = f === 'all' ? boxes().map((b) => b.dataset.inslist) : [f === 'none' ? '-' : f];
+      return saveInsLists(p, start);
+    }
+    if (t.dataset.inslist) saveInsLists(p, picked());
+  });
+  d.querySelectorAll('[data-insall]').forEach((b) => b.addEventListener('click', () => {
+    saveInsLists(p, b.dataset.insall === '1' ? boxes().map((x) => x.dataset.inslist) : null);
+  }));
+}
 
 const INS_TABS = [
   ['visibility', 'Visibilité'],
@@ -79,6 +160,12 @@ function renderInsights(p, view) {
     state.alerts[p.id] = [];
     loadAlerts(p.id).then(() => { if (currentProject() && currentProject().id === p.id && state.view !== 'form') renderInsights(p, { ...p, keywords: visibleKeywords(p) }); });
   }
+  if (!state.insLists) {
+    state.insLists = {};
+    loadInsLists().then(() => { if (currentProject() && currentProject().id === p.id && state.view !== 'form') renderInsights(p, { ...p, keywords: visibleKeywords(p) }); });
+  }
+  // Les analyses par mot-clé portent sur les listes choisies (par défaut : la liste affichée)
+  view = { ...view, keywords: insKeywords(p, view) };
   const tab = state.insTab[p.id] || 'visibility';
   const unread = unreadAlerts(p);
   const canni = PA.cannibalization(view);
@@ -94,6 +181,10 @@ function renderInsights(p, view) {
   else if (tab === 'opps') renderOpps(p, body);
   else if (tab === 'canni') renderCanni(p, canni, body);
   else renderFeatures(view, body);
+  if (['visibility', 'canni', 'features'].includes(tab)) {
+    body.insertAdjacentHTML('afterbegin', insListPicker(p));
+    bindInsListPicker(p);
+  }
   if (focused && $('opp-filter')) { $('opp-filter').focus(); $('opp-filter').setSelectionRange(caret, caret); }
 
   if (tab === 'alerts' && unread) markAlertsSeen(p);
@@ -127,7 +218,7 @@ function renderVisibility(p, view, body) {
   body.innerHTML = `${intro}
     <div class="legend vis-legend">${names.map((d, i) => `<span class="lg"><i style="background:${PA.COLORS[i % PA.COLORS.length]}"></i>${escapeHtml(d)}${i === 0 ? ' (vous)' : ''}</span>`).join('')}</div>
     <div class="chart-wrap" id="vis-chart"></div>
-    <p class="hint small">Visibilité = part des clics estimés selon la position (100 % = tous les mots-clés en 1re position). Calculée sur ${plural(view.keywords.length, 'mot-clé').replace('mot-clés', 'mots-clés')}${filterName(p) ? ` de la liste « ${escapeHtml(filterName(p))} »` : ''}.</p>
+    <p class="hint small">Visibilité = part des clics estimés selon la position (100 % = tous les mots-clés en 1re position). Calculée sur ${plural(view.keywords.length, 'mot-clé').replace('mot-clés', 'mots-clés')}${insScopeText(p) ? ' ' + insScopeText(p) : ''}.</p>
     <div class="table-scroll"><table class="mini-table vis-table">
       <thead><tr><th>Site</th><th class="num">Visibilité</th><th class="num">Top 3</th><th class="num">Top 10</th><th class="num">Position moyenne</th><th class="num">Devant vous sur</th></tr></thead>
       <tbody>${table.rows.map((r, i) => `<tr class="${r.you ? 'row-you' : ''}">
@@ -506,4 +597,10 @@ document.addEventListener('click', async (e) => {
 $('report-btn').addEventListener('click', () => {
   const p = currentProject();
   if (p) chrome.tabs.create({ url: chrome.runtime.getURL(`report.html?p=${encodeURIComponent(p.id)}`) });
+});
+
+// Fermer le choix des listes en cliquant ailleurs
+document.addEventListener('click', (e) => {
+  const d = document.getElementById('ins-lists');
+  if (d && d.open && !d.contains(e.target)) { d.open = false; state.insListsOpen = false; }
 });

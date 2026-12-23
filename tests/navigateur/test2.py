@@ -99,7 +99,9 @@ with sync_playwright() as p:
         pg.click('.project-item >> nth=1'); pg.wait_for_timeout(300)
         pg.set_input_files('#import-file', kwcsv); pg.wait_for_timeout(500)
         note('3 mots-clés ajoutés' in pg.inner_text('#kw-ok'), 'import des mots-clés dans le projet B', pg.inner_text('#kw-ok'))
-        # --- Sauvegarde
+        # --- Sauvegarde (un projet programmé, pour vérifier que l'alarme revient après restauration)
+        pg.evaluate("chrome.storage.local.get('projects').then(o => { o.projects[0].schedule.enabled = true; return chrome.storage.local.set(o); })"); pg.wait_for_timeout(200)
+        pg.reload(); pg.wait_for_timeout(600)
         pg.click('#backup-btn'); pg.wait_for_timeout(400)
         with pg.expect_download() as d: pg.click('#bk-download')
         bk = os.path.join(OUT, 'backup.json'); d.value.save_as(bk)

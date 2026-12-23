@@ -19,7 +19,8 @@
     <div class="side-title">Projets</div>
     <nav id="project-list"></nav>
     <button id="new-project" class="btn btn-ghost">+ Nouveau projet</button>
-    <button id="backup-btn" class="btn btn-ghost side-gsc">💾 Sauvegarde</button>
+    <button id="backup-btn" class="btn btn-ghost side-gsc">📤 Exporter</button>
+    <button id="restore-btn" class="btn btn-ghost side-gsc">📥 Importer</button>
     <button id="gsc-settings-btn" class="btn btn-ghost side-gsc"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="#4285F4" d="M21.6 12.2c0-.7-.1-1.4-.2-2H12v3.8h5.4a4.6 4.6 0 0 1-2 3v2.5h3.2c1.9-1.7 3-4.3 3-7.3z"/><path fill="#34A853" d="M12 22c2.7 0 5-.9 6.6-2.4l-3.2-2.5c-.9.6-2 1-3.4 1-2.6 0-4.8-1.8-5.6-4.1H3.1v2.6A10 10 0 0 0 12 22z"/><path fill="#FBBC05" d="M6.4 14c-.2-.6-.3-1.3-.3-2s.1-1.4.3-2V7.4H3.1a10 10 0 0 0 0 9.2L6.4 14z"/><path fill="#EA4335" d="M12 5.9c1.5 0 2.8.5 3.8 1.5l2.9-2.9A10 10 0 0 0 3.1 7.4L6.4 10C7.2 7.7 9.4 5.9 12 5.9z"/></svg> Search Console</button>
     <div class="side-note">Les vérifications automatiques ont lieu quand Chrome est ouvert. Un créneau manqué est rattrapé à la prochaine ouverture (dans les 20 h).</div>
     <div class="side-copy">© <span id="copy-year">2026</span> <a href="https://www.leturfu.com" target="_blank" rel="noopener">LeTurfu</a></div>
@@ -92,6 +93,8 @@
             </label>
             <label class="check-inline"><input type="checkbox" name="alertTop10" checked> Entrée ou sortie du top 10</label>
             <label class="check-inline"><input type="checkbox" name="alertTarget" checked> Google classe une autre page que la page cible</label>
+            <label class="check-inline span2"><input type="checkbox" name="alertSound" checked> Alerte sonore quand Google demande une vérification (captcha ou cookies)
+              <button type="button" class="link-btn" id="test-sound">Écouter</button></label>
           </div>
         </fieldset>
 
@@ -99,23 +102,26 @@
           <legend>Rythme anti-captcha</legend>
           <div class="box-grid">
             <label class="check-inline span2"><input type="checkbox" name="paceJitter" checked> Pauses aléatoires (entre 70 % et 180 % de la pause choisie)</label>
-            <label>Grande pause
-              <select name="paceEvery">
-                <option value="0" selected>Jamais</option>
-                <option value="10">Toutes les 10 recherches</option>
-                <option value="20">Toutes les 20 recherches</option>
-                <option value="30">Toutes les 30 recherches</option>
-              </select>
+            <label>Grande pause après
+              <span class="unit-input"><input type="number" name="paceEvery" min="0" max="200" step="1" value="0"><span>recherches (0 = jamais)</span></span>
             </label>
             <label>Durée de la grande pause
-              <select name="pacePause">
-                <option value="1">Environ 1 minute</option>
-                <option value="2" selected>Environ 2 minutes</option>
-                <option value="5">Environ 5 minutes</option>
+              <span class="unit-input"><input type="number" name="pacePause" min="1" max="60" step="1" value="2"><span>minutes (± 20 %)</span></span>
+            </label>
+            <label class="span2">Si Google demande un captcha
+              <select name="paceCaptcha">
+                <option value="wait" selected>Mettre en pause et me prévenir (je le résous moi-même)</option>
+                <option value="retry">Réessayer automatiquement plus tard</option>
               </select>
             </label>
+            <label class="retry-field">Nouvel essai après
+              <span class="unit-input"><input type="number" name="paceRetryDelay" min="5" max="240" step="5" value="45"><span>minutes (± 20 %)</span></span>
+            </label>
+            <label class="retry-field">Nombre d’essais avant de vous prévenir
+              <span class="unit-input"><input type="number" name="paceRetryTries" min="1" max="10" step="1" value="3"><span>essais</span></span>
+            </label>
           </div>
-          <p class="hint">Une recherche = une page Google lue. Étaler les recherches réduit fortement les captchas sur les gros projets.</p>
+          <p class="hint">Une recherche = une page Google lue. Étaler les recherches réduit fortement les captchas sur les gros projets. « Réessayer plus tard » ne résout pas le captcha : la vérification attend simplement que le blocage de Google se lève ; après le dernier essai, elle se met en pause et vous prévient.</p>
         </fieldset>
 
 
@@ -383,7 +389,7 @@
   <!-- Sauvegarde / restauration -->
   <div class="modal-backdrop hidden" id="backup">
     <div class="modal modal-wide">
-      <div class="modal-head"><h2>💾 Sauvegarde et restauration</h2><button class="icon-btn" data-close="backup">✕</button></div>
+      <div class="modal-head"><h2 id="backup-title">📤 Exporter / 📥 Importer</h2><button class="icon-btn" data-close="backup">✕</button></div>
       <div class="modal-body">
         <div class="seg seg-tabs" id="backup-tabs">
           <button data-tab="export" class="active">Exporter</button>
@@ -395,19 +401,40 @@
             <label class="radio-card"><input type="radio" name="bk-mode" value="all" checked>
               <span><b>Tout exporter</b> (recommandé)<br><span class="muted small">Tous les projets avec leurs réglages, listes, mots-clés, pages cibles, historique des positions, SERP de la Time Machine et données Search Console, plus les réglages Search Console.</span></span></label>
             <label class="radio-card"><input type="radio" name="bk-mode" value="custom">
-              <span><b>Choisir ce qu’on exporte</b><br><span class="muted small">Projet par projet, avec ou sans historique, SERP et données Search Console.</span></span></label>
+              <span><b>Choisir ce qu’on exporte</b><br><span class="muted small">Projet par projet et liste par liste : historique, SERP, Search Console, alertes et annotations au choix.</span></span></label>
           </div>
           <div id="bk-custom" class="hidden">
-            <table class="mini-table bk-table">
-              <thead><tr><th>Projet</th><th class="num">Projet, listes<br>et mots-clés</th><th class="num">Historique<br>des positions</th><th class="num">SERP<br>(Time Machine)</th><th class="num">Données<br>Search Console</th></tr></thead>
+            <div class="bk-all"><button type="button" class="link-btn" data-bk-all="1">Tout cocher</button> · <button type="button" class="link-btn" data-bk-all="0">Tout décocher</button></div>
+            <div class="table-scroll"><table class="mini-table bk-table">
+              <thead><tr><th>Projet</th><th class="num">Projet, listes<br>et mots-clés</th><th>Listes</th><th class="num">Historique<br>des positions</th><th class="num">SERP<br>(Time Machine)</th><th class="num">Données<br>Search Console</th><th class="num">Alertes</th><th class="num">Annotations</th></tr></thead>
               <tbody id="bk-rows"></tbody>
-            </table>
+            </table></div>
             <label class="check-line bk-settings"><input type="checkbox" id="bk-settings" checked>
               <span>Réglages Search Console (ID client OAuth et liste des comptes Google, <b>sans</b> les jetons de connexion)</span></label>
           </div>
+          <div class="bk-opts">
+            <label>Période de l’historique
+              <select id="bk-period">
+                <option value="0" selected>Tout l’historique</option>
+                <option value="30">30 derniers jours</option>
+                <option value="90">90 derniers jours</option>
+                <option value="182">6 derniers mois</option>
+                <option value="365">12 derniers mois</option>
+              </select>
+            </label>
+            <label>Format
+              <select id="bk-format">
+                <option value="json" selected>Sauvegarde .json</option>
+                <option value="csv">Tableur .csv (relevés)</option>
+              </select>
+            </label>
+            <label>Nom du fichier
+              <span class="unit-input"><input type="text" id="bk-filename" spellcheck="false"><span id="bk-ext">.json</span></span>
+            </label>
+          </div>
           <div class="bk-foot">
             <span class="muted small" id="bk-size"></span>
-            <button class="btn btn-primary" id="bk-download">⬇ Télécharger la sauvegarde</button>
+            <button class="btn btn-primary" id="bk-download">⬇ Télécharger</button>
           </div>
           <p class="hint">Le fichier <code>.json</code> contient vos données en clair (mots-clés, positions, chiffres Search Console) : gardez-le en lieu sûr. Les jetons de connexion Google ne sont jamais exportés.</p>
         </section>
@@ -429,7 +456,15 @@
               <label class="check-line"><input type="checkbox" id="bk-i-history" checked><span>Historique des positions</span></label>
               <label class="check-line"><input type="checkbox" id="bk-i-serp" checked><span>SERP enregistrées (Time Machine)</span></label>
               <label class="check-line"><input type="checkbox" id="bk-i-gsc" checked><span>Liaison et données Search Console</span></label>
+              <label class="check-line"><input type="checkbox" id="bk-i-alerts" checked><span>Alertes</span></label>
+              <label class="check-line"><input type="checkbox" id="bk-i-notes" checked><span>Annotations</span></label>
               <label class="check-line"><input type="checkbox" id="bk-i-settings" checked><span>Réglages Search Console (ID client, comptes)</span></label>
+            </div>
+            <div class="bk-merge-opts" id="bk-merge-opts">
+              <b>Pour les projets fusionnés</b>
+              <label class="check-line"><input type="radio" name="bk-prefer" value="mine" checked><span>Si un même jour existe des deux côtés, garder mes relevés</span></label>
+              <label class="check-line"><input type="radio" name="bk-prefer" value="file"><span>Si un même jour existe des deux côtés, prendre ceux du fichier</span></label>
+              <label class="check-line"><input type="checkbox" id="bk-i-psettings"><span>Reprendre aussi les réglages du projet du fichier (pays, profondeur, programmation, concurrents, alertes, rythme)</span></label>
             </div>
             <div class="bk-foot">
               <span class="muted small">Après l’import, reconnectez vos comptes Google dans « Search Console » si besoin.</span>

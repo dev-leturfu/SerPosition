@@ -34,7 +34,7 @@ with sync_playwright() as p:
     note(len(kws) == 7, 'ajout en lot (doublon insensible à la casse ignoré, « ; » séparateur)', str(len(kws)))
     note('<img src=x onerror=alert(1)>' in kws, 'mot-clé avec HTML affiché en texte (pas injecté)')
     note(not any(d[0] == 'alert' for d in s.dialogs), 'aucun script injecté exécuté')
-    note('déjà présent' in pg.inner_text('#kw-error'), 'message doublon', pg.inner_text('#kw-error'))
+    note('en double' in pg.inner_text('#kw-error') or 'déjà' in pg.inner_text('#kw-error'), 'message doublon', pg.inner_text('#kw-error'))
     pg.fill('#kw-input', 'boussole'); pg.keyboard.press('Enter'); pg.wait_for_timeout(300)
     note(pg.locator('#kw-body tr').count() == 8, 'Entrée ajoute un mot-clé seul')
     s.shot('03-mots-cles', full=True)
@@ -43,7 +43,7 @@ with sync_playwright() as p:
     pg.locator('#kw-body tr').first.locator('[data-action=edit]').click(); pg.wait_for_timeout(200)
     w = pg.locator('.kw-edit-input').bounding_box()['width']
     note(w >= 200, 'renommage : champ assez large', f'{int(w)} px')
-    s.shot('04-renommage', el='.table-scroll')
+    s.shot('04-renommage', el='#kw-body')
     pg.fill('.kw-edit-input', 'sac a dos'); pg.keyboard.press('Enter'); pg.wait_for_timeout(300)
     note('existe déjà' in pg.inner_text('#kw-error'), 'renommage vers un doublon refusé', pg.inner_text('#kw-error'))
     pg.keyboard.press('Escape'); pg.wait_for_timeout(200)
@@ -84,8 +84,12 @@ with sync_playwright() as p:
     note(not s.overflow(), 'pas de débordement après scan', str(s.overflow()))
     # --- 5. Captcha
     g.captcha_once.add('tente')
-    pg.locator('#kw-body tr', has_text='tente').first.locator('[data-action=check]').click(); pg.wait_for_timeout(2500)
-    st = s.run_state()
+    pg.locator('#kw-body tr', has_text='tente').first.locator('[data-action=check]').click()
+    for _ in range(60):
+        st = s.run_state()
+        if st and st['status'] == 'blocked': break
+        pg.wait_for_timeout(250)
+    pg.wait_for_timeout(300)
     note(st and st['status'] == 'blocked', 'captcha : scan en pause', st and st['status'])
     note(pg.is_visible('#blocked-notice'), 'captcha : message affiché dans le tableau de bord')
     s.shot('08-captcha')

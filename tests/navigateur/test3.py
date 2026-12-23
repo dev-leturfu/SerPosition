@@ -25,7 +25,7 @@ with sync_playwright() as p:
     pg.click('#project-submit'); pg.wait_for_timeout(400)
     pr = s.storage()['projects'][0]
     note(pr['competitors'] == ['sportmax.fr', 'runshop.fr'], 'concurrents nettoyés (doublon, www et votre site retirés)', str(pr['competitors']))
-    note(pr['alerts'] == {'drop': 3, 'top10': True, 'target': True, 'notify': 'all'} and pr['pace']['jitter'] is True, 'réglages alertes et rythme enregistrés', json.dumps([pr['alerts'], pr['pace']]))
+    note(pr['alerts'] == {'drop': 3, 'top10': True, 'target': True, 'notify': 'all', 'sound': True} and pr['pace']['jitter'] is True and pr['pace']['onCaptcha'] == 'wait', 'réglages alertes et rythme enregistrés', json.dumps([pr['alerts'], pr['pace']]))
     pg.fill('#kw-input', 'chaussures running\nsac a dos\ntente'); pg.click('#kw-form button[type=submit]'); pg.wait_for_timeout(300)
     pid = pr['id']
     ids = {k['text']: k['id'] for k in s.storage()['projects'][0]['keywords']}

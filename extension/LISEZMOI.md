@@ -1,4 +1,4 @@
-# SerPosition – Suivi SERP (v2.3.2)
+# SerPosition – Suivi SERP (v2.4.0)
 
 Extension Chrome de suivi de positions Google, dans votre navigateur.
 
@@ -42,13 +42,19 @@ L'extension ne demande que la **lecture** des données Search Console. La connex
 
 **Important** : l'URI de redirection dépend de l'identifiant de l'extension. Gardez l'extension dans le même dossier ; si vous la chargez depuis un autre dossier, Chrome lui donne un nouvel identifiant et il faudra ajouter la nouvelle URI dans Google Cloud.
 
-## Sauvegarde et restauration
+## Exporter et importer
 
-Bouton **💾 Sauvegarde** dans la colonne de gauche.
+Boutons **📤 Exporter** et **📥 Importer** dans la colonne de gauche.
 
-- **Exporter → Tout exporter** : un fichier `.json` avec tous les projets (réglages, programmation, listes, mots-clés, pages cibles), l'historique des positions, les SERP de la Time Machine, les données Search Console et les réglages Search Console.
-- **Exporter → Choisir** : cochez projet par projet ce que vous voulez inclure (projet, historique, SERP, Search Console) ; la taille estimée du fichier s'affiche.
-- **Importer** : choisissez le fichier ; pour chaque projet, choisissez **Remplacer** le projet existant, **Ajouter en copie** ou **Ne pas importer**, et cochez les éléments à restaurer.
+- **Exporter → Tout exporter** : un fichier `.json` avec tous les projets (réglages, programmation, listes, mots-clés, pages cibles), l'historique des positions, les SERP de la Time Machine, les données Search Console, les alertes, les annotations et les réglages Search Console.
+- **Exporter → Choisir ce qu'on exporte** : pour chaque projet, cochez le projet, l'historique, les SERP, la Search Console, les alertes et les annotations, et choisissez une liste précise si besoin (« Tout cocher » et « Tout décocher » aident pour les gros comptes). En dessous :
+  - **Période de l'historique** : tout, ou seulement les 30 derniers jours, 90 jours, 6 mois ou 12 mois ;
+  - **Format** : sauvegarde `.json` (réimportable) ou tableur `.csv` (une ligne par relevé : projet, liste, mot-clé, date, position, URL), qui s'ouvre dans Excel ou Google Sheets mais ne se réimporte pas ;
+  - **Nom du fichier**, modifiable.
+- **Importer** : choisissez le fichier `.json`. Pour chaque projet du fichier :
+  - **Fusionner** (proposé par défaut si le projet existe déjà) : ajoute les listes, les mots-clés et les jours de relevés qui manquent, sans rien effacer. Pratique pour réunir le suivi fait sur deux ordinateurs. Si un même jour existe des deux côtés, vous choisissez de **garder vos relevés** ou de **prendre ceux du fichier**. Vous pouvez aussi fusionner dans un autre projet (par exemple un projet sur le même domaine) ;
+  - **Remplacer** le projet existant, **Ajouter en copie** ou **Ne pas importer**.
+  Cochez ensuite ce qu'il faut restaurer : historique, SERP, Search Console, alertes, annotations, réglages Search Console. Une option reprend aussi les réglages du projet du fichier (pays, profondeur, programmation, concurrents, alertes, rythme).
 - Les **jetons de connexion Google ne sont jamais exportés** : après un import dans une autre session ou un autre ordinateur, reconnectez le compte Google dans « Search Console ». Si l'extension est installée sur un autre ordinateur, son identifiant change : ajoutez la nouvelle URI de redirection à votre ID client Google Cloud.
 
 ## Installation ou mise à jour
@@ -76,9 +82,22 @@ Ouvrez un projet → **Modifier** (ou le lien **Programmer**) → cochez **Véri
 - **Chrome doit être ouvert** à l'heure prévue (l'ordinateur allumé, pas en veille). Si ce n'est pas le cas, la vérification est rattrapée à la prochaine ouverture de Chrome, dans les 20 heures qui suivent le créneau.
 - Pour que Chrome continue de tourner fenêtres fermées, activez dans les paramètres de Chrome : Système → « Poursuivre l'exécution d'applications en arrière-plan après la fermeture de Google Chrome ». L'extension ouvrira alors une petite fenêtre réduite pour la vérification.
 - Plusieurs projets programmés à la même heure sont vérifiés l'un après l'autre (file d'attente).
-- **Captcha** : si Google demande de confirmer que vous n'êtes pas un robot, la vérification se met en pause, l'onglet Google passe au premier plan et une notification s'affiche. Résolvez-le vous-même : la vérification reprend toute seule. Pour limiter les captchas, gardez une pause de 5 secondes ou plus et étalez les gros projets sur des heures différentes.
+- **Captcha** : l'extension ne résout jamais un captcha à votre place. Dans **Modifier → Rythme anti-captcha**, choisissez ce qui se passe quand Google en affiche un :
+  - **Mettre en pause et me prévenir** (par défaut) : la vérification se met en pause, l'onglet Google passe au premier plan, une notification s'affiche et, si l'**alerte sonore** est cochée (dans « Alertes »), un petit son retentit. Résolvez-le vous-même : la vérification reprend toute seule ;
+  - **Réessayer automatiquement plus tard** : la vérification est mise de côté pendant le délai choisi (45 minutes par défaut, ± 20 %), puis relancée seule, car ces blocages sont souvent temporaires. Utile pour les vérifications programmées pendant votre absence. Après le nombre d'essais choisi (3 par défaut), elle se met en pause et vous prévient comme ci-dessus. Vous pouvez toujours résoudre le captcha vous-même dans l'onglet Google entre-temps.
+- **Grande pause** : réglez librement le nombre de recherches entre deux grandes pauses (0 = jamais, jusqu'à 200) et leur durée (1 à 60 minutes). Pour limiter les captchas, gardez une pause de 5 secondes ou plus entre deux recherches et étalez les gros projets sur des heures différentes.
 - Les positions sont comptées en continu sur les résultats naturels, sans les annonces, le bloc « Adresses », « Autres questions » ni les carrousels.
 - Les données restent dans votre navigateur. Pensez à exporter en CSV régulièrement.
+
+## Nouveautés 2.4.0
+
+- **Captcha : « Réessayer automatiquement plus tard »** : au lieu d'attendre, la vérification est mise de côté puis relancée seule (délai et nombre d'essais réglables).
+- **Analyses : choix des listes comparées aux concurrents** : le menu « Listes analysées » de la carte Analyses permet de cocher une ou plusieurs listes (visibilité, cannibalisation, éléments Google). Par défaut, il suit la liste affichée dans le tableau. Le choix est gardé par projet.
+- **Alerte sonore** quand Google demande une vérification, activable ou non par projet, avec un bouton « Écouter ».
+- **Grande pause personnalisable** : nombre de recherches et durée en minutes, saisis librement.
+- **Boutons « Exporter » et « Importer »** séparés dans la colonne de gauche.
+- **Export** : choix par liste, alertes et annotations à part, période de l'historique, format `.csv` des relevés, nom du fichier.
+- **Import** : nouveau mode **Fusionner**, qui complète un projet existant sans rien effacer, et choix des alertes, des annotations et des réglages du projet.
 
 ## Nouveautés 2.3.2
 
